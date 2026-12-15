@@ -1,0 +1,223 @@
+syntax = "proto3";
+
+package grocery;
+
+option go_package = "ehub/proto/grocery";
+
+// GroceryService owns grocery discovery, catalogue and the grocery order
+// lifecycle. Delivery dispatch remains a separate service boundary.
+service GroceryService {
+  rpc ListStores(ListStoresRequest) returns (ListStoresResponse);
+  rpc GetStore(GetStoreRequest) returns (GetStoreResponse);
+  rpc ListProducts(ListProductsRequest) returns (ListProductsResponse);
+  rpc GetProduct(GetProductRequest) returns (GetProductResponse);
+  rpc CreateStore(CreateStoreRequest) returns (CreateStoreResponse);
+  rpc CreateProduct(CreateProductRequest) returns (CreateProductResponse);
+  rpc CreateOrder(CreateOrderRequest) returns (CreateOrderResponse);
+  rpc ListMyOrders(ListMyOrdersRequest) returns (ListMyOrdersResponse);
+  rpc GetOrder(GetOrderRequest) returns (GetOrderResponse);
+  rpc CancelOrder(CancelOrderRequest) returns (CancelOrderResponse);
+  rpc PayOrder(PayOrderRequest) returns (PayOrderResponse);
+}
+
+message Store {
+  string id = 1;
+  string merchant_id = 2;
+  string name = 3;
+  string description = 4;
+  string address = 5;
+  string city = 6;
+  double latitude = 7;
+  double longitude = 8;
+  bool has_location = 9;
+  string logo_url = 10;
+  string banner_url = 11;
+  double rating = 12;
+  int32 review_count = 13;
+  string status = 14;
+  string created_at = 15;
+  string updated_at = 16;
+}
+
+message Product {
+  string id = 1;
+  string business_id = 2;
+  string name = 3;
+  string description = 4;
+  double price = 5;
+  string currency = 6;
+  string image_url = 7;
+  string unit = 8;
+  int32 stock_quantity = 9;
+  string category = 10;
+  bool is_available = 11;
+  string created_at = 12;
+  string updated_at = 13;
+}
+
+message ListStoresRequest {
+  string city = 1;
+  string query = 2;
+  int32 limit = 3;
+  int32 offset = 4;
+}
+
+message ListStoresResponse {
+  repeated Store stores = 1;
+  int32 total = 2;
+}
+
+message GetStoreRequest {
+  string id = 1;
+}
+
+message GetStoreResponse {
+  Store store = 1;
+}
+
+message ListProductsRequest {
+  string business_id = 1;
+  string category = 2;
+  string query = 3;
+  int32 limit = 4;
+  int32 offset = 5;
+}
+
+message ListProductsResponse {
+  repeated Product products = 1;
+  int32 total = 2;
+}
+
+message GetProductRequest {
+  string id = 1;
+}
+
+message GetProductResponse {
+  Product product = 1;
+}
+
+message CreateStoreRequest {
+  string merchant_id = 1;
+  string name = 2;
+  string description = 3;
+  string address = 4;
+  string city = 5;
+  double latitude = 6;
+  double longitude = 7;
+  bool has_location = 8;
+  string logo_url = 9;
+  string banner_url = 10;
+}
+
+message CreateStoreResponse {
+  Store store = 1;
+}
+
+message CreateProductRequest {
+  string business_id = 1;
+  string name = 2;
+  string description = 3;
+  double price = 4;
+  string currency = 5;
+  string image_url = 6;
+  string unit = 7;
+  int32 stock_quantity = 8;
+  string category = 9;
+  bool is_available = 10;
+}
+
+message CreateProductResponse {
+  Product product = 1;
+}
+
+message OrderItemInput {
+  string product_id = 1;
+  int32 quantity = 2;
+}
+
+message CreateOrderRequest {
+  string store_id = 1;
+  repeated OrderItemInput items = 2;
+  string recipient_name = 3;
+  string recipient_phone = 4;
+  string address_line = 5;
+  string city = 6;
+  double latitude = 7;
+  double longitude = 8;
+  string notes = 9;
+  bool has_location = 10;
+}
+
+message OrderItem {
+  string product_id = 1;
+  string name = 2;
+  double unit_price = 3;
+  int32 quantity = 4;
+  double line_total = 5;
+}
+
+message Order {
+  string id = 1;
+  string user_id = 2;
+  string store_id = 3;
+  string store_name = 4;
+  string status = 5;
+  string payment_status = 6;
+  double subtotal = 7;
+  double delivery_fee = 8;
+  double total = 9;
+  string currency = 10;
+  string recipient_name = 11;
+  string recipient_phone = 12;
+  string address_line = 13;
+  string city = 14;
+  double latitude = 15;
+  double longitude = 16;
+  string notes = 17;
+  repeated OrderItem items = 18;
+  string payment_transaction_id = 19;
+  string cancel_reason = 20;
+  string paid_at = 21;
+  string expires_at = 22;
+  string created_at = 23;
+  string updated_at = 24;
+  bool stock_reserved = 25;
+}
+
+message CreateOrderResponse {
+  Order order = 1;
+}
+
+message ListMyOrdersRequest {
+  int32 limit = 1;
+  int32 offset = 2;
+}
+
+message ListMyOrdersResponse {
+  repeated Order orders = 1;
+}
+
+message GetOrderRequest {
+  string id = 1;
+}
+
+message GetOrderResponse {
+  Order order = 1;
+}
+
+message CancelOrderRequest {
+  string id = 1;
+  string reason = 2;
+}
+
+message CancelOrderResponse {
+  Order order = 1;
+}
+
+message PayOrderRequest {
+  string id = 1;
+}
+
+message PayOrderResponse {
+  Order order = 1;
+}

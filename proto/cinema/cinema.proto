@@ -1,0 +1,268 @@
+syntax = "proto3";
+
+package cinema;
+
+option go_package = "ehub/proto/cinema";
+
+// CinemaService owns the cinema catalogue, showtimes, seat availability,
+// bookings and wallet-backed ticket payments.
+service CinemaService {
+  // Public catalogue and discovery.
+  rpc ListMovies(ListMoviesRequest) returns (ListMoviesResponse);
+  rpc GetMovie(GetMovieRequest) returns (GetMovieResponse);
+  rpc ListCinemas(ListCinemasRequest) returns (ListCinemasResponse);
+  rpc ListShowtimes(ListShowtimesRequest) returns (ListShowtimesResponse);
+  rpc GetShowtimeSeats(GetShowtimeSeatsRequest) returns (GetShowtimeSeatsResponse);
+
+  // Authenticated guest holds. A hold expires without payment.
+  rpc CreateBooking(CreateBookingRequest) returns (CreateBookingResponse);
+  rpc GetBooking(GetBookingRequest) returns (GetBookingResponse);
+  rpc ListMyBookings(ListMyBookingsRequest) returns (ListMyBookingsResponse);
+  rpc CancelBooking(CancelBookingRequest) returns (CancelBookingResponse);
+  rpc PayBooking(PayBookingRequest) returns (PayBookingResponse);
+
+  // Administrative catalogue setup. These RPCs require `admin` or
+  // `executive_admin`; the gateway exposes them under its admin group.
+  rpc CreateMovie(CreateMovieRequest) returns (CreateMovieResponse);
+  rpc CreateCinema(CreateCinemaRequest) returns (CreateCinemaResponse);
+  rpc CreateShowtime(CreateShowtimeRequest) returns (CreateShowtimeResponse);
+}
+
+message Movie {
+  string id = 1;
+  string title = 2;
+  string synopsis = 3;
+  string genre = 4;
+  string age_rating = 5;
+  int32 duration_minutes = 6;
+  string poster_url = 7;
+  string trailer_url = 8;
+  // release_date is YYYY-MM-DD, or empty when unknown.
+  string release_date = 9;
+  // status is now_playing, coming_soon or archived.
+  string status = 10;
+  string created_at = 11;
+  string updated_at = 12;
+}
+
+message Cinema {
+  string id = 1;
+  string name = 2;
+  string address = 3;
+  string city = 4;
+  double latitude = 5;
+  double longitude = 6;
+  string phone = 7;
+  string created_at = 8;
+  string updated_at = 9;
+}
+
+message Showtime {
+  string id = 1;
+  string movie_id = 2;
+  string movie_title = 3;
+  string movie_poster_url = 4;
+  int32 movie_duration_minutes = 5;
+  string cinema_id = 6;
+  string cinema_name = 7;
+  string cinema_address = 8;
+  string city = 9;
+  double latitude = 10;
+  double longitude = 11;
+  string hall_name = 12;
+  // starts_at is an RFC3339 timestamp in UTC.
+  string starts_at = 13;
+  // price_kes is the ticket price for one seat. Money is always KES.
+  double price_kes = 14;
+  string currency = 15;
+  // Legacy summary fields. Use row_seat_counts to render the actual layout.
+  int32 seat_rows = 16;
+  // Maximum configured row size; not all rows necessarily have this size.
+  int32 seats_per_row = 17;
+  int32 total_seats = 18;
+  int32 available_seats = 19;
+  string status = 20;
+  // Number of seats in each row, from A onward. Supports irregular layouts.
+  repeated int32 row_seat_counts = 21;
+}
+
+message Seat {
+  string code = 1;
+  string row_label = 2;
+  int32 number = 3;
+  // status is available, held or booked. `held` means an unpaid pending hold.
+  string status = 4;
+}
+
+message BookingSeat {
+  string code = 1;
+  double price_kes = 2;
+}
+
+message Booking {
+  string id = 1;
+  string user_id = 2;
+  string showtime_id = 3;
+  string movie_title = 4;
+  string cinema_name = 5;
+  string hall_name = 6;
+  string starts_at = 7;
+  double total_kes = 8;
+  string currency = 9;
+  // status is pending, confirmed, cancelled or expired.
+  string status = 10;
+  string expires_at = 11;
+  repeated BookingSeat seats = 12;
+  string guest_note = 13;
+  string created_at = 14;
+  string updated_at = 15;
+  string payment_status = 16;
+  string payment_transaction_id = 17;
+  string paid_at = 18;
+}
+
+message ListMoviesRequest {
+  string status = 1;
+  string query = 2;
+  int32 limit = 3;
+  int32 offset = 4;
+}
+
+message ListMoviesResponse {
+  repeated Movie movies = 1;
+}
+
+message GetMovieRequest {
+  string movie_id = 1;
+}
+
+message GetMovieResponse {
+  Movie movie = 1;
+}
+
+message ListCinemasRequest {
+  string city = 1;
+  string query = 2;
+  int32 limit = 3;
+  int32 offset = 4;
+}
+
+message ListCinemasResponse {
+  repeated Cinema cinemas = 1;
+}
+
+message ListShowtimesRequest {
+  string movie_id = 1;
+  string cinema_id = 2;
+  string city = 3;
+  // from and to are RFC3339 timestamps. Empty values default to now through
+  // fourteen days ahead.
+  string from = 4;
+  string to = 5;
+  int32 limit = 6;
+  int32 offset = 7;
+}
+
+message ListShowtimesResponse {
+  repeated Showtime showtimes = 1;
+}
+
+message GetShowtimeSeatsRequest {
+  string showtime_id = 1;
+}
+
+message GetShowtimeSeatsResponse {
+  Showtime showtime = 1;
+  repeated Seat seats = 2;
+}
+
+message CreateBookingRequest {
+  string showtime_id = 1;
+  repeated string seat_codes = 2;
+  string guest_note = 3;
+}
+
+message CreateBookingResponse {
+  Booking booking = 1;
+}
+
+message GetBookingRequest {
+  string booking_id = 1;
+}
+
+message GetBookingResponse {
+  Booking booking = 1;
+}
+
+message ListMyBookingsRequest {
+  string status = 1;
+  int32 limit = 2;
+  int32 offset = 3;
+}
+
+message ListMyBookingsResponse {
+  repeated Booking bookings = 1;
+}
+
+message CancelBookingRequest {
+  string booking_id = 1;
+  string reason = 2;
+}
+
+message CancelBookingResponse {
+  Booking booking = 1;
+}
+
+message PayBookingRequest {
+  string booking_id = 1;
+}
+
+message PayBookingResponse {
+  Booking booking = 1;
+}
+
+message CreateMovieRequest {
+  string title = 1;
+  string synopsis = 2;
+  string genre = 3;
+  string age_rating = 4;
+  int32 duration_minutes = 5;
+  string poster_url = 6;
+  string trailer_url = 7;
+  string release_date = 8;
+  string status = 9;
+}
+
+message CreateMovieResponse {
+  Movie movie = 1;
+}
+
+message CreateCinemaRequest {
+  string name = 1;
+  string address = 2;
+  string city = 3;
+  double latitude = 4;
+  double longitude = 5;
+  string phone = 6;
+}
+
+message CreateCinemaResponse {
+  Cinema cinema = 1;
+}
+
+message CreateShowtimeRequest {
+  string movie_id = 1;
+  string cinema_id = 2;
+  string hall_name = 3;
+  string starts_at = 4;
+  double price_kes = 5;
+  int32 seat_rows = 6;
+  int32 seats_per_row = 7;
+  // If set, each value configures one row (A onward); takes precedence over
+  // the legacy uniform seat_rows/seats_per_row fields.
+  repeated int32 row_seat_counts = 8;
+}
+
+message CreateShowtimeResponse {
+  Showtime showtime = 1;
+}

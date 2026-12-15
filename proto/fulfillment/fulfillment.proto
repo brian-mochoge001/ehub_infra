@@ -1,0 +1,45 @@
+syntax = "proto3";
+
+package fulfillment;
+
+option go_package = "ehub/proto/fulfillment";
+
+// FulfillmentService mirrors the HTTP API exposed by
+// services/fulfillment-service. Orders are created by the checkout flow; this
+// service manages their lifecycle and driver assignment.
+service FulfillmentService {
+  rpc GetOrderStatus(GetOrderStatusRequest) returns (GetOrderStatusResponse);
+  rpc AssignDriver(AssignDriverRequest) returns (AssignDriverResponse);
+  rpc UpdateStatus(UpdateStatusRequest) returns (UpdateStatusResponse);
+}
+
+message GetOrderStatusRequest {
+  string order_id = 1;
+}
+
+message GetOrderStatusResponse {
+  string order_id = 1;
+  string status = 2;
+}
+
+message AssignDriverRequest {
+  string order_id = 1;
+  string driver_id = 2;
+}
+
+message AssignDriverResponse {
+  string order_id = 1;
+  string driver_id = 2;
+  string status = 3;
+}
+
+message UpdateStatusRequest {
+  string order_id = 1;
+  string from_status = 2;
+  string to_status = 3;
+}
+
+message UpdateStatusResponse {
+  string order_id = 1;
+  string status = 2;
+}

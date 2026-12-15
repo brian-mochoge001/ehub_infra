@@ -1,0 +1,189 @@
+syntax = "proto3";
+
+package travel;
+
+option go_package = "ehub/proto/travel";
+
+// ScheduledTravelService owns fixed-schedule trips, provider seat layouts,
+// bookings and wallet-backed ticket payments.
+service ScheduledTravelService {
+  rpc ListTrips(ListTripsRequest) returns (ListTripsResponse);
+  rpc GetTripSeats(GetTripSeatsRequest) returns (GetTripSeatsResponse);
+  rpc CreateBooking(CreateBookingRequest) returns (CreateBookingResponse);
+  rpc GetBooking(GetBookingRequest) returns (GetBookingResponse);
+  rpc ListMyBookings(ListMyBookingsRequest) returns (ListMyBookingsResponse);
+  rpc CancelBooking(CancelBookingRequest) returns (CancelBookingResponse);
+  rpc PayBooking(PayBookingRequest) returns (PayBookingResponse);
+
+  // Provider catalogue setup is currently restricted to administrators.
+  rpc CreateTrip(CreateTripRequest) returns (CreateTripResponse);
+}
+
+message FareTier {
+  string key = 1;
+  string name = 2;
+  double from_price = 3;
+  int32 available_seats = 4;
+  string currency = 5;
+}
+
+message Trip {
+  string id = 1;
+  string mode = 2;
+  string provider_id = 3;
+  string provider_name = 4;
+  string origin = 5;
+  string destination = 6;
+  string departure_at = 7;
+  string arrival_at = 8;
+  string vehicle_name = 9;
+  string currency = 10;
+  int32 available_seats = 11;
+  double lowest_fare = 12;
+  string status = 13;
+  repeated FareTier fare_tiers = 14;
+}
+
+message Seat {
+  string code = 1;
+  string row_label = 2;
+  int32 number = 3;
+  int32 column = 4;
+  string seat_type = 5;
+  string fare_tier_key = 6;
+  string fare_tier_name = 7;
+  double price = 8;
+  string currency = 9;
+  bool is_window = 10;
+  string status = 11;
+}
+
+message BookingSeat {
+  string code = 1;
+  string seat_type = 2;
+  string fare_tier_key = 3;
+  string fare_tier_name = 4;
+  double price = 5;
+}
+
+message Booking {
+  string id = 1;
+  string user_id = 2;
+  string trip_id = 3;
+  string mode = 4;
+  string provider_name = 5;
+  string origin = 6;
+  string destination = 7;
+  string departure_at = 8;
+  string arrival_at = 9;
+  int32 passenger_count = 10;
+  double total_amount = 11;
+  string currency = 12;
+  string status = 13;
+  string expires_at = 14;
+  repeated BookingSeat seats = 15;
+  string created_at = 16;
+  string payment_status = 17;
+  string payment_transaction_id = 18;
+  string paid_at = 19;
+}
+
+message ListTripsRequest {
+  string mode = 1;
+  string origin = 2;
+  string destination = 3;
+  // departure_date is YYYY-MM-DD and is interpreted in UTC.
+  string departure_date = 4;
+  int32 passenger_count = 5;
+  string fare_tier_key = 6;
+  int32 limit = 7;
+  int32 offset = 8;
+}
+
+message ListTripsResponse {
+  repeated Trip trips = 1;
+}
+
+message GetTripSeatsRequest {
+  string trip_id = 1;
+}
+
+message GetTripSeatsResponse {
+  Trip trip = 1;
+  repeated Seat seats = 2;
+}
+
+message CreateBookingRequest {
+  string trip_id = 1;
+  repeated string seat_codes = 2;
+  string fare_tier_key = 3;
+  int32 passenger_count = 4;
+}
+
+message CreateBookingResponse {
+  Booking booking = 1;
+}
+
+message GetBookingRequest {
+  string booking_id = 1;
+}
+
+message GetBookingResponse {
+  Booking booking = 1;
+}
+
+message ListMyBookingsRequest {
+  string status = 1;
+  int32 limit = 2;
+  int32 offset = 3;
+}
+
+message ListMyBookingsResponse {
+  repeated Booking bookings = 1;
+}
+
+message CancelBookingRequest {
+  string booking_id = 1;
+  string reason = 2;
+}
+
+message CancelBookingResponse {
+  Booking booking = 1;
+}
+
+message PayBookingRequest {
+  string booking_id = 1;
+}
+
+message PayBookingResponse {
+  Booking booking = 1;
+}
+
+message SeatInput {
+  string code = 1;
+  string row_label = 2;
+  int32 number = 3;
+  int32 column = 4;
+  string seat_type = 5;
+  string fare_tier_key = 6;
+  string fare_tier_name = 7;
+  double price = 8;
+  bool is_window = 9;
+}
+
+message CreateTripRequest {
+  string mode = 1;
+  string provider_id = 2;
+  string provider_name = 3;
+  string origin = 4;
+  string destination = 5;
+  string departure_at = 6;
+  string arrival_at = 7;
+  string vehicle_name = 8;
+  string currency = 9;
+  repeated SeatInput seats = 10;
+}
+
+message CreateTripResponse {
+  Trip trip = 1;
+}

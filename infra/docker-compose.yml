@@ -1,0 +1,710 @@
+services:
+  postgres:
+    # eHubGo's schema uses PostGIS GEOGRAPHY columns, so the plain postgres
+    # image cannot create it. The init scripts below load the shared schema on
+    # first boot (when the data volume is empty), in filename order.
+    image: postgis/postgis:15-3.4-alpine
+    container_name: ehub_postgres
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: ehub_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      # Monolith schema (users, products, properties, drivers, c2c_listings, RLS
+      # policies and the get_app_user_id()/has_role() helpers) + the attributes
+      # tables the product-filter endpoint needs.
+      - ../services/eHubGo/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ../services/eHubGo/migrations/001_ecommerce_filtering.sql:/docker-entrypoint-initdb.d/02_attributes.sql:ro
+      # Extracted services' own tables. NOTE: services/eHubGo/migrations/
+      # 002_add_is_featured_to_products.sql is intentionally NOT applied: it
+      # drops products.is_flash_sale, which schema.sql defines and
+      # SearchProducts queries.
+      - ../services/wallet-service/migrations/001_wallet.sql:/docker-entrypoint-initdb.d/03_wallet.sql:ro
+      # Provider-neutral reference for internal wallet debits (eLiquor orders).
+      - ../services/wallet-service/migrations/002_wallet_debit.sql:/docker-entrypoint-initdb.d/03b_wallet_debit.sql:ro
+      - ../services/marketplace-c2c/migrations/001_c2c_listing_policies.sql:/docker-entrypoint-initdb.d/04_c2c_policies.sql:ro
+      - ../services/dispatch-service/migrations/002_ride_lifecycle.sql:/docker-entrypoint-initdb.d/05_ride_lifecycle.sql:ro
+      # Vehicle taxonomy (class, seats, cargo, services) and the seeded tiers.
+      # Additive to the monolith's vehicle_types, applied here as the owner, so
+      # the dispatch role keeps SELECT on it. See 003_vehicle_tiers.sql.
+      - ../services/dispatch-service/migrations/003_vehicle_tiers.sql:/docker-entrypoint-initdb.d/06_vehicle_tiers.sql:ro
+      # Courier delivery records and their lifecycle invariants, owned by
+      # dispatch-service. See 004_delivery_lifecycle.sql.
+      - ../services/dispatch-service/migrations/004_delivery_lifecycle.sql:/docker-entrypoint-initdb.d/07_delivery_lifecycle.sql:ro
+      # Server-computed delivery fares, the priced leg, and the merchant's
+      # ready-for-pickup stamp. See 005_delivery_fare_and_readiness.sql.
+      - ../services/dispatch-service/migrations/005_delivery_fare_and_readiness.sql:/docker-entrypoint-initdb.d/08_delivery_fare_and_readiness.sql:ro
+      # Courier offers: request expiry, decline telemetry and the rows the
+      # reaper re-opens after a stale accept. See 006_delivery_offers.sql.
+      - ../services/dispatch-service/migrations/006_delivery_offers.sql:/docker-entrypoint-initdb.d/09_delivery_offers.sql:ro
+      # Hand-over evidence: pickup/dropoff photos, the cashier release, the
+      # customer confirmation and the extra lifecycle states. See
+      # 007_delivery_proofs.sql.
+      - ../services/dispatch-service/migrations/007_delivery_proofs.sql:/docker-entrypoint-initdb.d/10_delivery_proofs.sql:ro
+      # Ratings, complaints and compliments for finished rides and deliveries.
+      # See 008_service_ratings.sql.
+      - ../services/dispatch-service/migrations/008_service_ratings.sql:/docker-entrypoint-initdb.d/11_service_ratings.sql:ro
+      # Ride hardening: offer expiry, decline telemetry, cancellation
+      # attribution, the priced leg and driver-presence freshness. See
+      # 009_ride_hardening.sql.
+      - ../services/dispatch-service/migrations/009_ride_hardening.sql:/docker-entrypoint-initdb.d/12_ride_hardening.sql:ro
+      # Service-owned liquor orders are delivered from dispatch-owned snapshots.
+      - ../services/dispatch-service/migrations/010_external_liquor_orders.sql:/docker-entrypoint-initdb.d/12b_external_liquor.sql:ro
+      # Liquor door-step recipient-ID proof. See 011_recipient_id_proof.sql.
+      - ../services/dispatch-service/migrations/011_recipient_id_proof.sql:/docker-entrypoint-initdb.d/12c_delivery_recipient_id.sql:ro
+      # Estay's isolated accommodation schema: hosts, listings, photos,
+      # amenities, calendars and bookings. It deliberately does not touch the
+      # monolith's legacy properties tables. See 001_estay.sql.
+      - ../services/estay-service/migrations/001_estay.sql:/docker-entrypoint-initdb.d/13_estay.sql:ro
+      # Links a host workspace to a merchant-registry store. The approval gate
+      # is checked live over gRPC at publish time. See 002_host_merchant.sql.
+      - ../services/estay-service/migrations/002_host_merchant.sql:/docker-entrypoint-initdb.d/13b_estay_host_merchant.sql:ro
+      - ../services/estay-service/migrations/003_estay_payments.sql:/docker-entrypoint-initdb.d/13c_estay_payments.sql:ro
+      # In-house catalogue taxonomy, brand/model browsing and scheduled
+      # discounts. The effective price is denormalised onto products so the
+      # legacy cart/checkout charges the sale price. See 001_catalog_taxonomy_and_promotions.sql.
+      - ../services/marketplace-b2b/migrations/001_catalog_taxonomy_and_promotions.sql:/docker-entrypoint-initdb.d/14_marketplace_catalog.sql:ro
+      # Merchant service schema: merchants, capabilities, documents, staff and logs. See 001_merchant.sql.
+      - ../services/merchant-service/migrations/001_merchant.sql:/docker-entrypoint-initdb.d/15_merchant.sql:ro
+      # Capability review audit fields for the eStay onboarding approval gate.
+      - ../services/merchant-service/migrations/002_capability_review.sql:/docker-entrypoint-initdb.d/15b_merchant_capability_review.sql:ro
+      # Verification document review metadata and admin queue indexes.
+      - ../services/merchant-service/migrations/003_document_review.sql:/docker-entrypoint-initdb.d/15c_merchant_document_review.sql:ro
+      # Staff invitations, acceptance and role lifecycle for merchant stores.
+      - ../services/merchant-service/migrations/004_staff_rbac.sql:/docker-entrypoint-initdb.d/15d_merchant_staff_rbac.sql:ro
+      # Cinema catalogue, showtimes, seat holds and bookings live in the
+      # isolated `cinema` schema. This must load before the contract grants.
+      - ../services/cinema-service/migrations/001_cinema.sql:/docker-entrypoint-initdb.d/15e0_cinema.sql:ro
+      - ../services/cinema-service/migrations/002_row_seat_counts.sql:/docker-entrypoint-initdb.d/15e1_cinema_row_seat_counts.sql:ro
+      - ../services/cinema-service/migrations/003_cinema_payments.sql:/docker-entrypoint-initdb.d/15e2_cinema_payments.sql:ro
+      # National-ID verification records and private evidence metadata.
+      - ../services/identity-service/migrations/001_identity.sql:/docker-entrypoint-initdb.d/15f0_identity.sql:ro
+      # Fixed-schedule bus/flight catalogues, provider seat layouts and holds.
+      - ../services/travel-service/migrations/001_travel.sql:/docker-entrypoint-initdb.d/15f1_travel.sql:ro
+      - ../services/travel-service/migrations/002_travel_payments.sql:/docker-entrypoint-initdb.d/15f2_travel_payments.sql:ro
+      # Extracted restaurant menus and grocery products.
+      - ../services/food-service/migrations/001_food.sql:/docker-entrypoint-initdb.d/15i_food.sql:ro
+      - ../services/food-service/migrations/002_food_orders.sql:/docker-entrypoint-initdb.d/15j_food_orders.sql:ro
+      - ../services/grocery-service/migrations/001_grocery.sql:/docker-entrypoint-initdb.d/15j_grocery.sql:ro
+      - ../services/grocery-service/migrations/002_grocery_orders.sql:/docker-entrypoint-initdb.d/15k_grocery_orders.sql:ro
+      # eLiquor categories, stores, products and unpaid checkout drafts.
+      - ../services/liquor-service/migrations/001_liquor.sql:/docker-entrypoint-initdb.d/15g_liquor.sql:ro
+      # Wallet payment fields and the paid order status. Must follow 001.
+      - ../services/liquor-service/migrations/002_liquor_payments.sql:/docker-entrypoint-initdb.d/15h_liquor_payments.sql:ro
+      - ../services/liquor-service/migrations/003_liquor_dispatch.sql:/docker-entrypoint-initdb.d/15k_liquor_dispatch.sql:ro
+      # Ownership contracts: per-service login roles, least-privilege grants and
+      # the wallet/estay/cinema/identity/liquor schemas. Idempotent, so it can
+      # also be re-applied to an already-initialised database. See
+      # infra/db/OWNERSHIP.md.
+      - ./db/contracts.sql:/docker-entrypoint-initdb.d/16_contracts.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U user -d ehub_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: ehub_redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # The Go services import generated gRPC bindings from `ehub/proto`
+  # (packages/proto) and shared auth from `ehub/platform` (packages/platform)
+  # via `replace` directives, so both directories are mounted alongside each
+  # service.
+  auth-service:
+    image: golang:1.26-alpine
+    working_dir: /app
+    volumes:
+      - ../services/auth-service:/app
+      - ../packages/proto:/packages/proto
+      - ../packages/platform:/packages/platform
+    command: sh -c "go mod download && go run ."
+    environment:
+      PORT: "9001"
+      GRPC_PORT: "9101"
+      # Each service connects with its own least-privilege role; see
+      # infra/db/contracts.sql and infra/db/OWNERSHIP.md.
+      DATABASE_URL: "postgres://ehub_auth:ehub-dev-auth@postgres:5432/ehub_db?sslmode=disable"
+      JWT_SECRET: "ehub-dev-secret-change-me"
+      GO_ENV: "development"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "9001:9001"
+      - "9101:9101"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9001/api/v1/auth/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 45s
+
+  wallet-service:
+    image: golang:1.26-alpine
+    working_dir: /app
+    volumes:
+      - ../services/wallet-service:/app
+      - ../packages/proto:/packages/proto
+      - ../packages/platform:/packages/platform
+    command: sh -c "go mod download && go run ."
+    environment:
+      PORT: "9002"
+      GRPC_PORT: "9102"
+      DATABASE_URL: "postgres://ehub_wallet:ehub-dev-wallet@postgres:5432/ehub_db?sslmode=disable"
+      JWT_SECRET: "ehub-dev-secret-change-me"
+      GO_ENV: "development"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "9002:9002"
+      - "9102:9102"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9002/api/v1/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 45s
+
+  dispatch-service:
+    image: golang:1.26-alpine
+    working_dir: /app
+    volumes:
+      - ../services/dispatch-service:/app
+      - ../packages/proto:/packages/proto
+      - ../packages/platform:/packages/platform
+    # uber/h3-go is a cgo binding; the Alpine Go image has no C compiler.
+    command: sh -c "apk add --no-cache gcc musl-dev && go mod download && go run ."
+    environment:
+      # h3-go has no pure-Go fallback, so cgo must stay enabled.
+      CGO_ENABLED: "1"
+      PORT: "9003"
+      GRPC_PORT: "9103"
+      DATABASE_URL: "postgres://ehub_dispatch:ehub-dev-dispatch@postgres:5432/ehub_db?sslmode=disable"
+      REDIS_URL: "redis://redis:6379/0"
+      JWT_SECRET: "ehub-dev-secret-change-me"
+      GO_ENV: "development"
+      # Offer clocks and reapers. Defaults live in config/config.go; they are
+      # spelled out here so a deployment can see the safety windows.
+      DELIVERY_REQUEST_TTL_SECONDS: "900"
+      DELIVERY_ACCEPT_TTL_SECONDS: "600"
+      DELIVERY_REAPER_INTERVAL_SECONDS: "60"
+      DELIVERY_AUTO_CONFIRM_SECONDS: "86400"
+      RIDE_REQUEST_TTL_SECONDS: "900"
+      RIDE_ACCEPT_TTL_SECONDS: "600"
+      RIDE_REAPER_INTERVAL_SECONDS: "60"
+      # Places and routing providers. Google remains the default; set
+      # PLACES_PROVIDER=photon and PHOTON_URL to use a Photon instance. OSRM is
+      # optional: when OSRM_URL is empty, rides and ETAs use the straight-line
+      # fallback.
+      PLACES_PROVIDER: "${PLACES_PROVIDER:-google}"
+      PHOTON_URL: "${PHOTON_URL:-}"
+      PHOTON_COUNTRY_CODE: "${PHOTON_COUNTRY_CODE:-KE}"
+      OSRM_URL: "${OSRM_URL:-}"
+      OSRM_TIMEOUT_SECONDS: "3"
+      GOOGLE_PLACES_API_KEY: "${GOOGLE_PLACES_API_KEY:-}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "9003:9003"
+      - "9103:9103"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9003/api/v1/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 45s
+
+  estay-service:
+    image: golang:1.26-alpine
+    working_dir: /app
+    volumes:
+      - ../services/estay-service:/app
+      - ../packages/proto:/packages/proto
+      - ../packages/platform:/packages/platform
+      - ../packages/clients:/packages/clients
+    command: sh -c "go mod download && go run ."
+    environment:
+      PORT: "9007"
+      GRPC_PORT: "9107"
+      # Estay owns the `estay` schema outright; the contract grants only that
+      # schema to this role. See infra/db/contracts.sql.
+      DATABASE_URL: "postgres://ehub_estay:ehub-dev-estay@postgres:5432/ehub_db?sslmode=disable"
+      JWT_SECRET: "ehub-dev-secret-change-me"
+      GO_ENV: "development"
+      # Platform fee captured on each booking, as a percentage of the nightly
+      # subtotal (cleaning is passed through separately).
+      ESTAY_SERVICE_FEE_PERCENT: "5"
+      # Vendor registry used to enforce the host onboarding/approval gate.
+      # Publishing fails closed if this is absent.
+      MERCHANT_GRPC_ADDR: "merchant-service:9108"
+      MERCHANT_TIMEOUT_SECONDS: "3"
+      WALLET_GRPC_ADDR: "wallet-service:9102"
+      BOOKING_HOLD_MINUTES: "15"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      merchant-service:
+        condition: service_healthy
+      wallet-service:
+        condition: service_healthy
+    ports:
+      - "9007:9007"
+      - "9107:9107"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9007/api/v1/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 45s
+
+  cinema-service:
+    image: golang:1.26-alpine
+    working_dir: /app
+    volumes:
+      - ../services/cinema-service:/app
+      - ../packages/proto:/packages/proto
+      - ../packages/platform:/packages/platform
+      - ../packages/clients:/packages/clients
+    command: sh -c "go mod download && go run ."
+    environment:
+      PORT: "9009"
+      GRPC_PORT: "9109"
+      # Cinema owns the `cinema` schema; the contract grants only that schema to
+      # this role. See infra/db/contracts.sql.
+      DATABASE_URL: "postgres://ehub_cinema:ehub-dev-cinema@postgres:5432/ehub_db?sslmode=disable"
+      JWT_SECRET: "ehub-dev-secret-change-me"
+      GO_ENV: "development"
+      # Unpaid seat holds expire after this many minutes.
+      BOOKING_HOLD_MINUTES: "15"
+      WALLET_GRPC_ADDR: "wallet-service:9102"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      wallet-service:
+        condition: service_healthy
+    ports:
+      - "9009:9009"
+      - "9109:9109"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9009/api/v1/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 45s
+
+  travel-service:
+    image: golang:1.26-alpine
+    working_dir: /app
+    volumes:
+      - ../services/travel-service:/app
+      - ../packages/proto:/packages/proto
+      - ../packages/platform:/packages/platform
+      - ../packages/clients:/packages/clients
+    command: sh -c "go mod download && go run ."
+    environment:
+      PORT: "9013"
+      GRPC_PORT: "9113"
+      DATABASE_URL: "postgres://ehub_travel:ehub-dev-travel@postgres:5432/ehub_db?sslmode=disable"
+      JWT_SECRET: "ehub-dev-secret-change-me"
+      GO_ENV: "development"
+      BOOKING_HOLD_MINUTES: "15"
+      WALLET_GRPC_ADDR: "wallet-service:9102"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      wallet-service:
+        condition: service_healthy
+    ports:
+      - "9013:9013"
+      - "9113:9113"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9013/api/v1/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 45s
+
+  food-service:
+    image: golang:1.26-alpine
+    working_dir: /app
+    volumes:
+      - ../services/food-service:/app
+      - ../packages/proto:/packages/proto
+      - ../packages/platform:/packages/platform
+      - ../packages/clients:/packages/clients
+    command: sh -c "go mod download && go run ."
+    environment:
+      PORT: "9014"
+      GRPC_PORT: "9114"
+      DATABASE_URL: "postgres://ehub_food:ehub-dev-food@postgres:5432/ehub_db?sslmode=disable"
+      WALLET_GRPC_ADDR: "wallet-service:9102"
+      DISPATCH_GRPC_ADDR: "dispatch-service:9103"
+      ORDER_HOLD_MINUTES: "15"
+      JWT_SECRET: "ehub-dev-secret-change-me"
+      GO_ENV: "development"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      wallet-service:
+        condition: service_started
+      dispatch-service:
+        condition: service_started
+    ports:
+      - "9014:9014"
+      - "9114:9114"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9014/api/v1/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 45s
+
+  grocery-service:
+    image: golang:1.26-alpine
+    working_dir: /app
+    volumes:
+      - ../services/grocery-service:/app
+      - ../packages/proto:/packages/proto
+      - ../packages/platform:/packages/platform
+      - ../packages/clients:/packages/clients
+    command: sh -c "go mod download && go run ."
+    environment:
+      PORT: "9015"
+      GRPC_PORT: "9115"
+      DATABASE_URL: "postgres://ehub_grocery:ehub-dev-grocery@postgres:5432/ehub_db?sslmode=disable"
+      JWT_SECRET: "ehub-dev-secret-change-me"
+      GO_ENV: "development"
+      WALLET_GRPC_ADDR: "wallet-service:9102"
+      GROCERY_ORDER_HOLD_MINUTES: "15"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      wallet-service:
+        condition: service_healthy
+    ports:
+      - "9015:9015"
+      - "9115:9115"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9015/api/v1/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 45s
+
+  identity-service:
+    image: golang:1.26-alpine
+    working_dir: /app
+    volumes:
+      - ../services/identity-service:/app
+      - ../packages/proto:/packages/proto
+      - ../packages/platform:/packages/platform
+      - ../packages/clients:/packages/clients
+      # Private ID/selfie evidence. This is a local development store; production
+      # must replace it with encrypted object storage.
+      - identity_evidence:/data/identity-evidence
+    command: sh -c "go mod download && go run ."
+    environment:
+      PORT: "9011"
+      GRPC_PORT: "9111"
+      # Identity owns the `identity` schema; account names remain auth-owned.
+      DATABASE_URL: "postgres://ehub_identity:ehub-dev-identity@postgres:5432/ehub_db?sslmode=disable"
+      JWT_SECRET: "ehub-dev-secret-change-me"
+      GO_ENV: "development"
+      AUTH_GRPC_ADDR: "auth-service:9101"
+      IDENTITY_EVIDENCE_DIR: "/data/identity-evidence"
+      IDENTITY_EVIDENCE_MAX_BYTES: "5242880"
+      # Development only. Replace with a secret-manager value outside local.
+      IDENTITY_ID_PEPPER: "ehub-dev-identity-pepper"
+      # Provider adapters are fail-closed until credentials/API contracts are
+      # wired; manual review is the available fallback.
+      KYC_PROVIDER: "manual"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      auth-service:
+        condition: service_healthy
+    ports:
+      - "9011:9011"
+      - "9111:9111"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9011/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 45s
+
+  liquor-service:
+    image: golang:1.26-alpine
+    working_dir: /app
+    volumes:
+      - ../services/liquor-service:/app
+      - ../packages/proto:/packages/proto
+      - ../packages/platform:/packages/platform
+      - ../packages/clients:/packages/clients
+    command: sh -c "go mod download && go run ."
+    environment:
+      PORT: "9012"
+      GRPC_PORT: "9112"
+      # Liquor owns the `liquor` schema. No public.users access: identity
+      # eligibility is checked over gRPC using the caller's session token.
+      DATABASE_URL: "postgres://ehub_liquor:ehub-dev-liquor@postgres:5432/ehub_db?sslmode=disable"
+      JWT_SECRET: "ehub-dev-secret-change-me"
+      GO_ENV: "development"
+      IDENTITY_GRPC_ADDR: "identity-service:9111"
+      WALLET_GRPC_ADDR: "wallet-service:9102"
+      DISPATCH_GRPC_ADDR: "dispatch-service:9103"
+      LIQUOR_ORDER_HOLD_MINUTES: "15"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      identity-service:
+        condition: service_healthy
+      wallet-service:
+        condition: service_healthy
+      dispatch-service:
+        condition: service_healthy
+    ports:
+      - "9012:9012"
+      - "9112:9112"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9012/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 45s
+
+  fulfillment-service:
+    image: golang:1.26-alpine
+    working_dir: /app
+    volumes:
+      - ../services/fulfillment-service:/app
+      - ../packages/proto:/packages/proto
+      - ../packages/platform:/packages/platform
+    command: sh -c "go mod download && go run ."
+    environment:
+      PORT: "9004"
+      GRPC_PORT: "9104"
+      DATABASE_URL: "postgres://ehub_fulfillment:ehub-dev-fulfillment@postgres:5432/ehub_db?sslmode=disable"
+      JWT_SECRET: "ehub-dev-secret-change-me"
+      GO_ENV: "development"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "9004:9004"
+      - "9104:9104"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9004/api/v1/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 45s
+
+  # Single HTTP entry point that fans out to the services over gRPC using the
+  # shared `ehub/clients` module.
+  gateway:
+    image: golang:1.26-alpine
+    working_dir: /app
+    volumes:
+      - ../services/gateway:/app
+      - ../packages/proto:/packages/proto
+      - ../packages/platform:/packages/platform
+      - ../packages/clients:/packages/clients
+    command: sh -c "go mod download && go run ."
+    environment:
+      PORT: "9010"
+      JWT_SECRET: "ehub-dev-secret-change-me"
+      GO_ENV: "development"
+      REQUEST_TIMEOUT_SECONDS: "5"
+      REDIS_URL: "redis://redis:6379/0"
+      RATE_LIMIT_DISCOVERY_PER_MINUTE: "120"
+      RATE_LIMIT_AUTH_PER_MINUTE: "20"
+      RATE_LIMIT_WINDOW_SECONDS: "60"
+      AUTH_GRPC_ADDR: "auth-service:9101"
+      WALLET_GRPC_ADDR: "wallet-service:9102"
+      DISPATCH_GRPC_ADDR: "dispatch-service:9103"
+      FULFILLMENT_GRPC_ADDR: "fulfillment-service:9104"
+      ESTAY_GRPC_ADDR: "estay-service:9107"
+      # Marketplace runs as its own NestJS containers below; the gateway tolerates
+      # them being unavailable, so it does not wait on their health.
+      MARKETPLACE_B2B_GRPC_ADDR: "marketplace-b2b:9105"
+      MARKETPLACE_C2C_GRPC_ADDR: "marketplace-c2c:9106"
+      MERCHANT_GRPC_ADDR: "merchant-service:9108"
+      CINEMA_GRPC_ADDR: "cinema-service:9109"
+      TRAVEL_GRPC_ADDR: "travel-service:9113"
+      FOOD_GRPC_ADDR: "food-service:9114"
+      GROCERY_GRPC_ADDR: "grocery-service:9115"
+      IDENTITY_GRPC_ADDR: "identity-service:9111"
+      LIQUOR_GRPC_ADDR: "liquor-service:9112"
+    depends_on:
+      auth-service:
+        condition: service_healthy
+      wallet-service:
+        condition: service_healthy
+      dispatch-service:
+        condition: service_healthy
+      fulfillment-service:
+        condition: service_healthy
+      estay-service:
+        condition: service_healthy
+      merchant-service:
+        condition: service_healthy
+      cinema-service:
+        condition: service_healthy
+      travel-service:
+        condition: service_healthy
+      food-service:
+        condition: service_healthy
+      grocery-service:
+        condition: service_healthy
+      identity-service:
+        condition: service_healthy
+      liquor-service:
+        condition: service_healthy
+    ports:
+      - "9010:9010"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9010/api/v1/gateway/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 45s
+
+  merchant-service:
+    image: golang:1.26-alpine
+    working_dir: /app
+    volumes:
+      - ../services/merchant-service:/app
+      - ../packages/proto:/packages/proto
+      - ../packages/platform:/packages/platform
+    command: sh -c "go mod download && go run ."
+    environment:
+      PORT: "9008"
+      GRPC_PORT: "9108"
+      DATABASE_URL: "postgres://ehub_merchant:ehub-dev-merchant@postgres:5432/ehub_db?sslmode=disable"
+      JWT_SECRET: "ehub-dev-secret-change-me"
+      GO_ENV: "development"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "9008:9008"
+      - "9108:9108"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9008/api/v1/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 45s
+
+  # NestJS marketplace services. Like the Go services they run from a mounted
+  # source tree; `node_modules` lives in a named volume so the container's Linux
+  # install never clobbers the host's. They load
+  # proto/marketplace/marketplace.proto at runtime (process.cwd()/../.. -> /proto).
+  marketplace-b2b:
+    image: node:22-alpine
+    working_dir: /app
+    volumes:
+      - ../services/marketplace-b2b:/app
+      - ../proto:/proto
+      - marketplace_b2b_node_modules:/app/node_modules
+    command: sh -c "npm install --no-audit --no-fund && node node_modules/@nestjs/cli/bin/nest.js build && node dist/main.js"
+    environment:
+      PORT: "9005"
+      GRPC_PORT: "9105"
+      DATABASE_URL: "postgres://ehub_b2b:ehub-dev-b2b@postgres:5432/ehub_db?sslmode=disable"
+      JWT_SECRET: "ehub-dev-secret-change-me"
+      NODE_ENV: "development"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "9005:9005"
+      - "9105:9105"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9005/api/v1/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 120s
+
+  marketplace-c2c:
+    image: node:22-alpine
+    working_dir: /app
+    volumes:
+      - ../services/marketplace-c2c:/app
+      - ../proto:/proto
+      - marketplace_c2c_node_modules:/app/node_modules
+    command: sh -c "npm install --no-audit --no-fund && node node_modules/@nestjs/cli/bin/nest.js build && node dist/main.js"
+    environment:
+      PORT: "9006"
+      GRPC_PORT: "9106"
+      DATABASE_URL: "postgres://ehub_c2c:ehub-dev-c2c@postgres:5432/ehub_db?sslmode=disable"
+      JWT_SECRET: "ehub-dev-secret-change-me"
+      NODE_ENV: "development"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "9006:9006"
+      - "9106:9106"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9006/api/v1/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 120s
+
+  ehubgo:
+    # The monolith is opt-in: it does not build right now (handlers <-> ehost
+    # import cycle), and nothing in the extracted stack depends on it. Run it
+    # explicitly with `docker compose --profile monolith up`.
+    profiles: ["monolith"]
+    build:
+      context: ../services/eHubGo
+      dockerfile: Dockerfile
+    environment:
+      PORT: "9000"
+      # Legacy exception: the monolith owns the schema and is not covered by the
+      # ownership contracts (it cannot be modified). Retire this when the last
+      # vertical moves out of eHubGo.
+      DATABASE_URL: "postgres://user:password@postgres:5432/ehub_db?sslmode=disable"
+      REDIS_URL: "redis://redis:6379/0"
+      JWT_SECRET: "ehub-dev-secret-change-me"
+      GO_ENV: "development"
+      APP_URL: "http://localhost:9000"
+      ALLOWED_ORIGINS: "http://localhost:5173,http://localhost:5174"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "9000:9000"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 45s
+
+volumes:
+  postgres_data:
+  identity_evidence:
+  marketplace_b2b_node_modules:
+  marketplace_c2c_node_modules:

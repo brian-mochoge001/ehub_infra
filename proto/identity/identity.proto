@@ -1,0 +1,182 @@
+syntax = "proto3";
+
+package identity;
+
+option go_package = "ehub/proto/identity";
+
+// IdentityService owns national-ID verification evidence and eligibility. It is
+// deliberately separate from auth-service: auth remains the owner of account
+// names, while this service owns the sensitive verification record and the
+// alcohol-eligibility decision.
+service IdentityService {
+  // UploadEvidence stores one private ID/selfie image and returns an unlinked
+  // evidence id. The client submits the ids with SubmitVerification.
+  rpc UploadEvidence(UploadEvidenceRequest) returns (UploadEvidenceResponse);
+
+  // SubmitVerification attaches evidence to the caller and opens a pending
+  // manual review. No RPC auto-approves a verification without a provider
+  // result or a reviewer decision.
+  rpc SubmitVerification(SubmitVerificationRequest) returns (SubmitVerificationResponse);
+
+  rpc GetMyVerification(GetMyVerificationRequest) returns (GetMyVerificationResponse);
+  rpc CancelMyVerification(CancelMyVerificationRequest) returns (CancelMyVerificationResponse);
+  // DeleteMyIdentity removes the caller's verification record and evidence.
+  // Account deletion must call this before removing the account row.
+  rpc DeleteMyIdentity(DeleteMyIdentityRequest) returns (DeleteMyIdentityResponse);
+
+  // CheckLiquorEligibility is the internal gate used by liquor-service. It
+  // returns eligible only for an approved, in-date, 18+ verification.
+  rpc CheckLiquorEligibility(CheckLiquorEligibilityRequest) returns (CheckLiquorEligibilityResponse);
+
+  // Admin review. The detail and evidence RPCs require admin/executive_admin.
+  rpc ListVerificationQueue(ListVerificationQueueRequest) returns (ListVerificationQueueResponse);
+  rpc GetVerification(GetVerificationRequest) returns (GetVerificationResponse);
+  rpc DownloadEvidence(DownloadEvidenceRequest) returns (DownloadEvidenceResponse);
+  rpc ReviewVerification(ReviewVerificationRequest) returns (ReviewVerificationResponse);
+}
+
+message Verification {
+  string id = 1;
+  string user_id = 2;
+  // pending | processing | approved | rejected | cancelled | expired | superseded
+  string status = 3;
+  // national_id | passport | alien_id
+  string document_type = 4;
+  string document_number_masked = 5;
+  string verified_full_name = 6;
+  // YYYY-MM-DD. Empty when the reviewer has not supplied it yet.
+  string date_of_birth = 7;
+  string id_expiry_date = 8;
+  // manual | smile | dojah | webhook
+  string provider = 9;
+  bool name_match = 10;
+  string rejection_reason = 11;
+  string submitted_at = 12;
+  string reviewed_at = 13;
+  string verified_at = 14;
+  string expires_at = 15;
+}
+
+message SubmitVerificationResponse {
+  Verification verification = 1;
+}
+
+message CancelMyVerificationResponse {
+  Verification verification = 1;
+}
+
+message GetVerificationResponse {
+  VerificationDetail detail = 1;
+}
+
+message ReviewVerificationResponse {
+  Verification verification = 1;
+}
+
+message Evidence {
+  string id = 1;
+  // front | back | selfie
+  string kind = 2;
+  string content_type = 3;
+  int64 byte_size = 4;
+  string sha256 = 5;
+  string uploaded_at = 6;
+}
+
+message VerificationDetail {
+  Verification verification = 1;
+  string account_full_name = 2;
+  string account_first_name = 3;
+  string account_last_name = 4;
+  repeated Evidence evidence = 5;
+}
+
+message UploadEvidenceRequest {
+  string kind = 1;
+  string content_type = 2;
+  bytes content = 3;
+}
+
+message UploadEvidenceResponse {
+  string evidence_id = 1;
+  string kind = 2;
+  int64 byte_size = 3;
+  string sha256 = 4;
+}
+
+message SubmitVerificationRequest {
+  string document_type = 1;
+  string front_evidence_id = 2;
+  string back_evidence_id = 3;
+  string selfie_evidence_id = 4;
+  string consent_version = 5;
+}
+
+message GetMyVerificationRequest {}
+
+message GetMyVerificationResponse {
+  // The latest verification, or an empty verification when the caller has
+  // never submitted one.
+  Verification verification = 1;
+}
+
+message CancelMyVerificationRequest {}
+
+message DeleteMyIdentityRequest {}
+
+message DeleteMyIdentityResponse {
+  bool deleted = 1;
+}
+
+message CheckLiquorEligibilityRequest {}
+
+message CheckLiquorEligibilityResponse {
+  bool eligible = 1;
+  string status = 2;
+  string reason = 3;
+  string verification_id = 4;
+  string verified_at = 5;
+  string expires_at = 6;
+  // The name on the approved ID. Liquor-service uses it to require the
+  // recipient to be the verified account holder; it is not a document number.
+  string verified_full_name = 7;
+}
+
+message ListVerificationQueueRequest {
+  // Optional: pending | processing | approved | rejected | cancelled | expired | superseded.
+  string status = 1;
+  int32 limit = 2;
+  int32 offset = 3;
+}
+
+message ListVerificationQueueResponse {
+  repeated Verification verifications = 1;
+}
+
+message GetVerificationRequest {
+  string id = 1;
+}
+
+message DownloadEvidenceRequest {
+  string verification_id = 1;
+  string kind = 2;
+}
+
+message DownloadEvidenceResponse {
+  string content_type = 1;
+  bytes content = 2;
+}
+
+message ReviewVerificationRequest {
+  string id = 1;
+  // approved | rejected
+  string decision = 2;
+  // Details read from the ID image by the reviewer. The full number is hashed
+  // and only the last four digits are stored.
+  string full_name = 3;
+  string document_number = 4;
+  string date_of_birth = 5;
+  string id_expiry_date = 6;
+  string rejection_reason = 7;
+  string review_note = 8;
+}

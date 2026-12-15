@@ -1,0 +1,123 @@
+syntax = "proto3";
+
+package wallet;
+
+option go_package = "ehub/proto/wallet";
+
+// WalletService mirrors the HTTP API exposed by services/wallet-service.
+// Amounts are in the wallet currency (KES). M-Pesa (Daraja) top-ups and payouts
+// are asynchronous: the RPC returns the pending transaction and the final state
+// is applied when the Daraja callback arrives.
+service WalletService {
+  rpc CreateWallet(CreateWalletRequest) returns (CreateWalletResponse);
+  rpc GetBalance(GetBalanceRequest) returns (GetBalanceResponse);
+  // Debit is an internal checkout primitive. It is not exposed by the gateway;
+  // callers must forward the end user's session token and provide a stable
+  // source + reference + idempotency key. A replay with the same key returns the
+  // stored transaction instead of debiting twice.
+  rpc Debit(DebitRequest) returns (DebitResponse);
+  rpc InitTopUp(InitTopUpRequest) returns (InitTopUpResponse);
+  rpc RequestPayout(RequestPayoutRequest) returns (RequestPayoutResponse);
+  rpc ListTransactions(ListTransactionsRequest) returns (ListTransactionsResponse);
+}
+
+message WalletAccount {
+  string id = 1;
+  string user_id = 2;
+  string wallet_type = 3;
+  string currency = 4;
+  string status = 5;
+  double available_balance = 6;
+  double reserved_balance = 7;
+  double pending_balance = 8;
+}
+
+message Transaction {
+  string id = 1;
+  string wallet_id = 2;
+  string idempotency_key = 3;
+  string operation = 4;
+  string direction = 5;
+  double amount = 6;
+  string currency = 7;
+  string status = 8;
+  string source = 9;
+  string provider = 10;
+  string reference_id = 11;
+  string provider_conversation_id = 12;
+  string created_at = 13;
+}
+
+message CreateWalletRequest {
+  string user_id = 1;
+  string wallet_type = 2;
+  string currency = 3;
+}
+
+message CreateWalletResponse {
+  WalletAccount account = 1;
+}
+
+message GetBalanceRequest {
+  string user_id = 1;
+}
+
+message GetBalanceResponse {
+  string user_id = 1;
+  string currency = 2;
+  double available_balance = 3;
+  double reserved_balance = 4;
+}
+
+message DebitRequest {
+  // Optional; when set it must match the authenticated session user.
+  string user_id = 1;
+  double amount = 2;
+  // Empty defaults to the wallet currency. Only a matching currency is allowed.
+  string currency = 3;
+  // Stable service name, e.g. "liquor".
+  string source = 4;
+  // Provider-neutral reference, e.g. the eLiquor order id.
+  string reference = 5;
+  string idempotency_key = 6;
+}
+
+message DebitResponse {
+  Transaction transaction = 1;
+  double available_balance = 2;
+  double reserved_balance = 3;
+  // False when the idempotency key already completed the same debit.
+  bool created = 4;
+}
+
+message InitTopUpRequest {
+  string user_id = 1;
+  string phone_number = 2;
+  double amount = 3;
+  string idempotency_key = 4;
+}
+
+message InitTopUpResponse {
+  Transaction transaction = 1;
+}
+
+message RequestPayoutRequest {
+  string user_id = 1;
+  string phone_number = 2;
+  double amount = 3;
+  string idempotency_key = 4;
+}
+
+message RequestPayoutResponse {
+  Transaction transaction = 1;
+}
+
+message ListTransactionsRequest {
+  string user_id = 1;
+  int32 limit = 2;
+  int32 offset = 3;
+}
+
+message ListTransactionsResponse {
+  repeated Transaction transactions = 1;
+}

@@ -1,0 +1,11 @@
+{
+  "name": "@ehub/travel-service",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "go build ./...",
+    "start": "go run .",
+    "test": "go test ./..."
+  }
+}
+

@@ -1,0 +1,35 @@
+[19:52:53.113] [INFO] Running addon-a11y-addon-test automigration
+[19:52:53.113] [DEBUG] Extracting storybook data...
+[19:52:53.113] [DEBUG] Getting Storybook info...
+[19:52:53.126] [ERROR] [38;2;241;97;97mSB_CORE-SERVER_0007 (MainFileEvaluationError): Storybook couldn't evaluate your [33m.storybook\main.ts[39m file.
+
+Original error:
+[37mError [ERR_MODULE_NOT_FOUND]: Cannot find package '@storybook/addon-svelte-csf' imported from \.storybook\main.ts
+    at Object.getPackageJSONURL (node:internal/modules/package_json_reader:301:9)
+    at packageResolve (node:internal/modules/esm/resolve:784:25)
+    at moduleResolve (node:internal/modules/esm/resolve:873:18)
+    at defaultResolve (node:internal/modules/esm/resolve:1006:11)
+    at nextResolve (node:internal/modules/esm/hooks:785:28)
+    at AsyncLoaderHooksOnLoaderHookWorker.resolve (node:internal/modules/esm/hooks:269:30)
+    at MessagePort.handleMessage (node:internal/modules/esm/worker:251:24)
+    at [nodejs.internal.kHybridDispatch] (node:internal/event_target:856:20)
+    at MessagePort.<anonymous> (node:internal/per_context/messageport:23:28)[39m[39m
+    at loadMainConfig (file:///C:/Users/user/AppData/Local/npm-cache/_npx/997c0e92aa0f5fbc/node_modules/storybook/dist/_node-chunks/chunk-IQHYYTFR.js:14306:11)
+    at async getStorybookInfo (file:///C:/Users/user/AppData/Local/npm-cache/_npx/997c0e92aa0f5fbc/node_modules/storybook/dist/_node-chunks/chunk-IQHYYTFR.js:14397:59)
+    at async getStorybookData (file:///C:/Users/user/AppData/Local/npm-cache/_npx/997c0e92aa0f5fbc/node_modules/storybook/dist/_node-chunks/chunk-MQGAF7D5.js:71:7)
+    at async doAutomigrate (file:///C:/Users/user/AppData/Local/npm-cache/_npx/997c0e92aa0f5fbc/node_modules/@storybook/cli/dist/_node-chunks/run-BGAXK5AD.js:9221:7)
+    at async file:///C:/Users/user/AppData/Local/npm-cache/_npx/997c0e92aa0f5fbc/node_modules/@storybook/cli/dist/_node-chunks/run-BGAXK5AD.js:11502:90
+    at async withTelemetry (file:///C:/Users/user/AppData/Local/npm-cache/_npx/997c0e92aa0f5fbc/node_modules/storybook/dist/_node-chunks/chunk-FTP3QZ7O.js:142:12)
+[19:52:56.879] [ERROR] SB_CORE-SERVER_0007 (MainFileEvaluationError): Storybook couldn't evaluate your [33m.storybook\main.ts[39m file.
+
+Original error:
+[37mError [ERR_MODULE_NOT_FOUND]: Cannot find package '@storybook/addon-svelte-csf' imported from \.storybook\main.ts
+    at Object.getPackageJSONURL (node:internal/modules/package_json_reader:301:9)
+    at packageResolve (node:internal/modules/esm/resolve:784:25)
+    at moduleResolve (node:internal/modules/esm/resolve:873:18)
+    at defaultResolve (node:internal/modules/esm/resolve:1006:11)
+    at nextResolve (node:internal/modules/esm/hooks:785:28)
+    at AsyncLoaderHooksOnLoaderHookWorker.resolve (node:internal/modules/esm/hooks:269:30)
+    at MessagePort.handleMessage (node:internal/modules/esm/worker:251:24)
+    at [nodejs.internal.kHybridDispatch] (node:internal/event_target:856:20)
+    at MessagePort.<anonymous> (node:internal/per_context/messageport:23:28)[39m

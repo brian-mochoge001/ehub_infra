@@ -1,0 +1,263 @@
+syntax = "proto3";
+
+package liquor;
+
+option go_package = "ehub/proto/liquor";
+
+// LiquorService owns the eLiquor catalogue and checkout. A valid national-ID
+// verification from identity-service is required before an order can be
+// created. CreateOrder makes an unpaid stock hold; PayOrder debits the customer
+// wallet and only then marks the order paid. The service then requests courier
+// dispatch; dispatch lifecycle state is stored separately from payment status.
+service LiquorService {
+  rpc ListCategories(ListCategoriesRequest) returns (ListCategoriesResponse);
+  rpc ListStores(ListStoresRequest) returns (ListStoresResponse);
+  rpc ListProducts(ListProductsRequest) returns (ListProductsResponse);
+  rpc GetProduct(GetProductRequest) returns (GetProductResponse);
+
+  rpc CreateOrder(CreateOrderRequest) returns (CreateOrderResponse);
+  rpc ListMyOrders(ListMyOrdersRequest) returns (ListMyOrdersResponse);
+  rpc GetOrder(GetOrderRequest) returns (GetOrderResponse);
+  rpc CancelOrder(CancelOrderRequest) returns (CancelOrderResponse);
+  // Debits the caller's wallet for the order total. Idempotent for a given
+  // order id: a retry returns the already-paid order.
+  rpc PayOrder(PayOrderRequest) returns (PayOrderResponse);
+  // Retries the handoff for a paid order when dispatch was unavailable.
+  rpc RequestOrderDelivery(RequestOrderDeliveryRequest) returns (RequestOrderDeliveryResponse);
+
+  // Admin catalogue setup. Merchant self-service will reuse these records once
+  // the merchant-to-liquor-store ownership link is introduced.
+  rpc CreateStore(CreateStoreRequest) returns (CreateStoreResponse);
+  rpc CreateProduct(CreateProductRequest) returns (CreateProductResponse);
+  rpc UpdateProductStock(UpdateProductStockRequest) returns (UpdateProductStockResponse);
+}
+
+message LiquorCategory {
+  string id = 1;
+  string slug = 2;
+  string name = 3;
+  // wine | spirits | beer | ready_to_drink | mixers
+  string group_name = 4;
+  int32 sort_order = 5;
+}
+
+message LiquorStore {
+  string id = 1;
+  string merchant_id = 2;
+  string name = 3;
+  string description = 4;
+  string address = 5;
+  string city = 6;
+  string phone = 7;
+  double latitude = 8;
+  double longitude = 9;
+  string image_url = 10;
+  // draft | active | suspended | closed
+  string status = 11;
+}
+
+message LiquorProduct {
+  string id = 1;
+  string store_id = 2;
+  string category_id = 3;
+  string category_slug = 4;
+  string name = 5;
+  string brand = 6;
+  string description = 7;
+  int32 volume_ml = 8;
+  double abv = 9;
+  double price_kes = 10;
+  string currency = 11;
+  int32 stock_quantity = 12;
+  string image_url = 13;
+  // draft | active | archived
+  string status = 14;
+}
+
+message OrderLineInput {
+  string product_id = 1;
+  int32 quantity = 2;
+}
+
+message LiquorOrderItem {
+  string product_id = 1;
+  string name = 2;
+  string brand = 3;
+  double unit_price_kes = 4;
+  int32 quantity = 5;
+  double line_total_kes = 6;
+}
+
+message LiquorOrder {
+  string id = 1;
+  string user_id = 2;
+  string store_id = 3;
+  string store_name = 4;
+  // pending_payment | paid | cancelled | expired
+  string status = 5;
+  // unpaid | paid
+  string payment_status = 6;
+  double subtotal_kes = 7;
+  double delivery_fee_kes = 8;
+  double total_kes = 9;
+  string currency = 10;
+  string recipient_name = 11;
+  string recipient_phone = 12;
+  string address_line = 13;
+  string city = 14;
+  double latitude = 15;
+  double longitude = 16;
+  string notes = 17;
+  string identity_verification_id = 18;
+  repeated LiquorOrderItem items = 19;
+  string expires_at = 20;
+  string created_at = 21;
+  string updated_at = 22;
+  // Wallet transaction that settled this order; empty while unpaid.
+  string payment_transaction_id = 23;
+  // Empty while unpaid.
+  string paid_at = 24;
+  // Dispatch lifecycle is independent from payment status: pending | requested | failed.
+  string dispatch_status = 25;
+  string dispatch_delivery_id = 26;
+}
+
+message ListCategoriesRequest {}
+
+message ListCategoriesResponse {
+  repeated LiquorCategory categories = 1;
+}
+
+message ListStoresRequest {
+  string city = 1;
+  string query = 2;
+  int32 limit = 3;
+  int32 offset = 4;
+}
+
+message ListStoresResponse {
+  repeated LiquorStore stores = 1;
+}
+
+message ListProductsRequest {
+  string store_id = 1;
+  string category_slug = 2;
+  string query = 3;
+  int32 limit = 4;
+  int32 offset = 5;
+}
+
+message ListProductsResponse {
+  repeated LiquorProduct products = 1;
+}
+
+message GetProductRequest {
+  string id = 1;
+}
+
+message GetProductResponse {
+  LiquorProduct product = 1;
+}
+
+message CreateOrderRequest {
+  string store_id = 1;
+  repeated OrderLineInput items = 2;
+  string recipient_name = 3;
+  string recipient_phone = 4;
+  string address_line = 5;
+  string city = 6;
+  double latitude = 7;
+  double longitude = 8;
+  string notes = 9;
+}
+
+message CreateOrderResponse {
+  LiquorOrder order = 1;
+}
+
+message ListMyOrdersRequest {
+  int32 limit = 1;
+  int32 offset = 2;
+}
+
+message ListMyOrdersResponse {
+  repeated LiquorOrder orders = 1;
+}
+
+message GetOrderRequest {
+  string id = 1;
+}
+
+message GetOrderResponse {
+  LiquorOrder order = 1;
+}
+
+message CancelOrderRequest {
+  string id = 1;
+  string reason = 2;
+}
+
+message CancelOrderResponse {
+  LiquorOrder order = 1;
+}
+
+message PayOrderRequest {
+  string id = 1;
+}
+
+message PayOrderResponse {
+  LiquorOrder order = 1;
+}
+
+message RequestOrderDeliveryRequest {
+  string id = 1;
+}
+
+message RequestOrderDeliveryResponse {
+  LiquorOrder order = 1;
+}
+
+message CreateStoreRequest {
+  string merchant_id = 1;
+  string name = 2;
+  string description = 3;
+  string address = 4;
+  string city = 5;
+  string phone = 6;
+  double latitude = 7;
+  double longitude = 8;
+  string image_url = 9;
+}
+
+message CreateStoreResponse {
+  LiquorStore store = 1;
+}
+
+message CreateProductRequest {
+  string store_id = 1;
+  string category_slug = 2;
+  string name = 3;
+  string brand = 4;
+  string description = 5;
+  int32 volume_ml = 6;
+  double abv = 7;
+  double price_kes = 8;
+  int32 stock_quantity = 9;
+  string image_url = 10;
+  string status = 11;
+}
+
+message CreateProductResponse {
+  LiquorProduct product = 1;
+}
+
+message UpdateProductStockRequest {
+  string id = 1;
+  int32 stock_quantity = 2;
+  // Optional: draft | active | archived. Empty keeps the current status.
+  string status = 3;
+}
+
+message UpdateProductStockResponse {
+  LiquorProduct product = 1;
+}

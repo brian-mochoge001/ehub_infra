@@ -1,0 +1,886 @@
+syntax = "proto3";
+
+package dispatch;
+
+option go_package = "ehub/proto/dispatch";
+
+// DispatchService mirrors the HTTP API exposed by services/dispatch-service.
+service DispatchService {
+  rpc FindDriver(FindDriverRequest) returns (FindDriverResponse);
+  rpc NearbyDrivers(NearbyDriversRequest) returns (NearbyDriversResponse);
+  rpc EstimateFare(EstimateFareRequest) returns (EstimateFareResponse);
+  // GetRoute returns the road distance, duration and encoded polyline between
+  // two points. It is the same router that prices rides, exposed so clients can
+  // draw the path on a map before or during a trip.
+  rpc GetRoute(GetRouteRequest) returns (GetRouteResponse);
+
+  // ListVehicleTypes returns the bookable tiers, cheapest first, so the client
+  // never hardcodes the catalogue. `service_type` (ride|delivery) narrows it.
+  rpc ListVehicleTypes(ListVehicleTypesRequest) returns (ListVehicleTypesResponse);
+  rpc UpdateDriverLocation(UpdateDriverLocationRequest) returns (UpdateDriverLocationResponse);
+  rpc SetDriverAvailability(SetDriverAvailabilityRequest) returns (SetDriverAvailabilityResponse);
+
+  // Places autocomplete and details are proxied to the places provider.
+  rpc AutocompletePlaces(AutocompletePlacesRequest) returns (AutocompletePlacesResponse);
+  rpc GetPlace(GetPlaceRequest) returns (GetPlaceResponse);
+
+  // NearbyBusinesses finds active businesses of a given miniservice type.
+  rpc NearbyBusinesses(NearbyBusinessesRequest) returns (NearbyBusinessesResponse);
+
+  // RequestDelivery publishes delivery requests for an order's pending children.
+  rpc RequestDelivery(RequestDeliveryRequest) returns (RequestDeliveryResponse);
+
+  // ListDriverTasks returns the caller's active ride/delivery tasks.
+  rpc ListDriverTasks(ListDriverTasksRequest) returns (ListDriverTasksResponse);
+
+  // --- Delivery lifecycle --------------------------------------------------
+  // A delivery moves requested -> assigned -> picked_up -> out_for_delivery ->
+  // delivered -> completed, or to cancelled from requested/assigned.
+  //
+  // picked_up means the courier has the goods and has submitted a pickup photo;
+  // it is not yet in transit. A merchant member (owner, manager or cashier) must
+  // verify that photo with ReleaseDelivery, which is what moves the order to
+  // out_for_delivery. The courier's CompleteDelivery requires a dropoff photo and
+  // soft-completes the order (delivered); the customer then confirms receipt with
+  // ConfirmDelivery. Accepting reserves the courier: the database holds at most
+  // one active delivery per driver, so a lost race reports a conflict instead of
+  // double-booking.
+  rpc ListDeliveryRequests(ListDeliveryRequestsRequest) returns (ListDeliveryRequestsResponse);
+  rpc AcceptDelivery(AcceptDeliveryRequest) returns (AcceptDeliveryResponse);
+  rpc DeclineDelivery(DeclineDeliveryRequest) returns (DeclineDeliveryResponse);
+  rpc PickUpDelivery(PickUpDeliveryRequest) returns (PickUpDeliveryResponse);
+  rpc CompleteDelivery(CompleteDeliveryRequest) returns (CompleteDeliveryResponse);
+  // ReleaseDelivery is the merchant cashier verifying the pickup photo and
+  // marking the order out for delivery.
+  rpc ReleaseDelivery(ReleaseDeliveryRequest) returns (ReleaseDeliveryResponse);
+  // RejectDeliveryProof rejects the pickup photo; the courier can retake it.
+  rpc RejectDeliveryProof(RejectDeliveryProofRequest) returns (RejectDeliveryProofResponse);
+  // ConfirmDelivery is the customer confirming receipt of a delivered order.
+  rpc ConfirmDelivery(ConfirmDeliveryRequest) returns (ConfirmDeliveryResponse);
+  rpc CancelDelivery(CancelDeliveryRequest) returns (CancelDeliveryResponse);
+  rpc GetDelivery(GetDeliveryRequest) returns (GetDeliveryResponse);
+  rpc ListDeliveryHistory(ListDeliveryHistoryRequest) returns (ListDeliveryHistoryResponse);
+  // ListMerchantDeliveries is the cashier/owner queue for every business the
+  // caller manages.
+  rpc ListMerchantDeliveries(ListMerchantDeliveriesRequest) returns (ListMerchantDeliveriesResponse);
+  // ListOrderDeliveries returns one checkout group's deliveries, for the
+  // customer tracking their order.
+  rpc ListOrderDeliveries(ListOrderDeliveriesRequest) returns (ListOrderDeliveriesResponse);
+  // MarkDeliveryReady records the merchant's confirmation that a sub-order is
+  // packed and can be collected. Only the merchant that owns the sub-order, or
+  // active staff, may stamp it; the courier's PickUp is refused until it is set.
+  rpc MarkDeliveryReady(MarkDeliveryReadyRequest) returns (MarkDeliveryReadyResponse);
+  // EstimateDeliveryFare prices the courier tiers for a delivery leg, so the
+  // checkout can quote the fee the same way a published delivery is charged.
+  rpc EstimateDeliveryFare(EstimateDeliveryFareRequest) returns (EstimateDeliveryFareResponse);
+
+  // --- Ride lifecycle ------------------------------------------------------
+  // A trip moves requested -> accepted -> in_transit -> completed, or to
+  // cancelled from requested/accepted. Accepting reserves the driver: the
+  // database holds at most one active ride per driver and one open ride per
+  // rider, so a lost race reports a conflict instead of double-booking.
+  // A requested trip has an offer window; after it expires the reaper cancels
+  // it. A driver may pass on an offer, which hides it from that driver's feed.
+  rpc CreateTrip(CreateTripRequest) returns (CreateTripResponse);
+  rpc ListRideRequests(ListRideRequestsRequest) returns (ListRideRequestsResponse);
+  rpc AcceptTrip(AcceptTripRequest) returns (AcceptTripResponse);
+  rpc DeclineTrip(DeclineTripRequest) returns (DeclineTripResponse);
+  rpc StartTrip(StartTripRequest) returns (StartTripResponse);
+  rpc CompleteTrip(CompleteTripRequest) returns (CompleteTripResponse);
+  rpc CancelTrip(CancelTripRequest) returns (CancelTripResponse);
+  rpc GetTrip(GetTripRequest) returns (GetTripResponse);
+  rpc ListRideHistory(ListRideHistoryRequest) returns (ListRideHistoryResponse);
+
+  // --- Ratings -------------------------------------------------------------
+  // A finished job can be rated by the two people who were there. A ride must
+  // be completed; a delivery must be delivered (soft-completed) or completed.
+  // Each party may leave one rating per job, a score of 1-5 and a
+  // complaint/neutral/compliment, and may revise it by rating again.
+  rpc RateTrip(RateTripRequest) returns (RateTripResponse);
+  rpc ListTripRatings(ListTripRatingsRequest) returns (ListTripRatingsResponse);
+  rpc RateDelivery(RateDeliveryRequest) returns (RateDeliveryResponse);
+  rpc ListDeliveryRatings(ListDeliveryRatingsRequest) returns (ListDeliveryRatingsResponse);
+  // GetRatingSummary returns a person's reputation in one role. A driver's
+  // summary spans both rides and deliveries, because the person is the same.
+  rpc GetRatingSummary(GetRatingSummaryRequest) returns (GetRatingSummaryResponse);
+}
+
+message DriverMatch {
+  string driver_id = 1;
+  double eta_minutes = 2;
+  double distance_meters = 3;
+  double latitude = 4;
+  double longitude = 5;
+}
+
+message FindDriverRequest {
+  double lat = 1;
+  double lng = 2;
+  // ride | delivery. Empty means no service constraint.
+  string service_type = 3;
+  // Tier key the rider asked for (e.g. "xl", "economy"). Empty means any
+  // vehicle that serves `service_type`.
+  string vehicle_type = 4;
+}
+
+message FindDriverResponse {
+  DriverMatch driver = 1;
+}
+
+message NearbyDriversRequest {
+  double lat = 1;
+  double lng = 2;
+  // ride | delivery. Empty means no service constraint.
+  string service_type = 3;
+  int32 limit = 4;
+  // Tier key the rider asked for. Empty means any vehicle that serves
+  // `service_type`.
+  string vehicle_type = 5;
+}
+
+message NearbyDriversResponse {
+  repeated DriverMatch drivers = 1;
+}
+
+// VehicleType is one bookable tier. A request is matched to the same `class`
+// with at least `passenger_capacity` / `cargo_capacity_kg`.
+message VehicleType {
+  string id = 1;
+  // Stable identifier the client sends back when booking (e.g. "xl").
+  string key = 2;
+  string name = 3;
+  // BIKE | CAR | PICKUP | LORRY
+  string vehicle_class = 4;
+  int32 passenger_capacity = 5;
+  double cargo_capacity_kg = 6;
+  // ride | delivery
+  repeated string services = 7;
+}
+
+message ListVehicleTypesRequest {
+  // ride | delivery. Empty returns every tier.
+  string service_type = 1;
+}
+
+message ListVehicleTypesResponse {
+  // Cheapest first.
+  repeated VehicleType vehicle_types = 1;
+}
+
+message FareBreakdown {
+  double base_fare = 1;
+  double distance_cost = 2;
+  double time_cost = 3;
+  double road_adjustment = 4;
+  double traffic_surcharge = 5;
+  double weather_surcharge = 6;
+  double fuel_surcharge = 7;
+  double subtotal = 8;
+  double total_fare = 9;
+  string currency = 10;
+  double peak_surcharge = 11;
+  // Live H3-zone surge applied after the time-of-day peak. 1.0 means no surge.
+  double surge_multiplier = 12;
+  double surge_surcharge = 13;
+}
+
+message FareEstimate {
+  string tier = 1;
+  int32 seats = 2;
+  FareBreakdown breakdown = 3;
+}
+
+message EstimateFareRequest {
+  double distance_km = 1;
+  double duration_minutes = 2;
+  string weather = 3;
+  string traffic = 4;
+  double current_fuel_price = 5;
+  double baseline_fuel_price = 6;
+  double min_fare = 7;
+  // Optional: when set, only this tier is estimated and returned in `estimate`.
+  string vehicle_tier_key = 8;
+  // Optional pickup coordinates. When both are set, the live H3-zone surge is
+  // included in the quote so a pre-booking estimate matches CreateTrip.
+  double pickup_lat = 9;
+  double pickup_lng = 10;
+}
+
+message EstimateFareResponse {
+  // Populated when vehicle_tier_key is set.
+  FareEstimate estimate = 1;
+  // Populated when no specific tier is requested.
+  map<string, FareEstimate> estimates = 2;
+}
+
+// DeliveryFareEstimate is one courier tier priced for a delivery leg. Delivery
+// fares use their own per-tier rate cards (see services/pricing.go), so a lorry
+// is priced well above a motorbike.
+message DeliveryFareEstimate {
+  string tier_key = 1;
+  string tier_name = 2;
+  double min_fare = 3;
+  FareBreakdown breakdown = 4;
+}
+
+message EstimateDeliveryFareRequest {
+  double distance_km = 1;
+  double duration_minutes = 2;
+  // Optional: when set, only this delivery tier is estimated.
+  string vehicle_type = 3;
+  string weather = 4;
+  string traffic = 5;
+  double current_fuel_price = 6;
+  double baseline_fuel_price = 7;
+  // Optional: overrides the time-of-day peak. Zero derives it from the clock.
+  double peak_multiplier = 8;
+}
+
+message EstimateDeliveryFareResponse {
+  // Cheapest first.
+  repeated DeliveryFareEstimate estimates = 1;
+}
+
+// GetRouteRequest is a point-to-point request. `from` is used both for a rider
+// previewing a trip and for a driver navigating to a pickup.
+message GetRouteRequest {
+  double from_lat = 1;
+  double from_lng = 2;
+  double to_lat = 3;
+  double to_lng = 4;
+}
+
+// Route is the routed leg. `polyline` is an encoded polyline (precision 5),
+// which the mobile clients decode and draw over OpenStreetMap tiles.
+message Route {
+  double distance_meters = 1;
+  double duration_seconds = 2;
+  string polyline = 3;
+}
+
+message GetRouteResponse {
+  Route route = 1;
+}
+
+message UpdateDriverLocationRequest {
+  string driver_id = 1;
+  double lat = 2;
+  double lng = 3;
+}
+
+message UpdateDriverLocationResponse {
+  string status = 1;
+}
+
+message SetDriverAvailabilityRequest {
+  string driver_id = 1;
+  // online or offline
+  string status = 2;
+}
+
+message SetDriverAvailabilityResponse {
+  string status = 1;
+}
+
+message PlaceSuggestion {
+  string place_id = 1;
+  string description = 2;
+  string main_text = 3;
+  string secondary_text = 4;
+}
+
+message AutocompletePlacesRequest {
+  string query = 1;
+  // Optional location bias; both must be provided together.
+  double lat = 2;
+  double lng = 3;
+  string session_token = 4;
+}
+
+message AutocompletePlacesResponse {
+  repeated PlaceSuggestion suggestions = 1;
+}
+
+message Place {
+  string place_id = 1;
+  string name = 2;
+  string formatted_address = 3;
+  double latitude = 4;
+  double longitude = 5;
+}
+
+message GetPlaceRequest {
+  string place_id = 1;
+  string session_token = 2;
+}
+
+message GetPlaceResponse {
+  Place place = 1;
+}
+
+message NearbyBusiness {
+  string id = 1;
+  string name = 2;
+  string description = 3;
+  string logo_url = 4;
+  string banner_url = 5;
+  string phone_number = 6;
+  string miniservice_type = 7;
+  string rating = 8;
+  int32 review_count = 9;
+  string city = 10;
+  double latitude = 11;
+  double longitude = 12;
+  double distance_meters = 13;
+}
+
+message NearbyBusinessesRequest {
+  double lat = 1;
+  double lng = 2;
+  // grocery or liquor
+  string service_type = 3;
+  double radius_meters = 4;
+  int32 limit = 5;
+}
+
+message NearbyBusinessesResponse {
+  repeated NearbyBusiness businesses = 1;
+}
+
+message RequestDeliveryRequest {
+  string parent_order_id = 1;
+  // Courier preference. Either name a tier (vehicle_type), or give the load
+  // (cargo_weight_kg) and let dispatch pick the cheapest vehicle that can carry
+  // it - a bike, then a pickup, then a lorry. Both optional: neither means the
+  // cheapest delivery tier.
+  string vehicle_type = 2;
+  double cargo_weight_kg = 3;
+  // Service-owned order details for a paid eLiquor order. Dispatch stores the
+  // delivery snapshot itself and does not change the liquor payment state.
+  LiquorOrderDelivery liquor_order = 4;
+  // Service-owned order details for a paid eFood order.
+  FoodOrderDelivery food_order = 5;
+}
+
+message LiquorOrderDelivery {
+  string order_id = 1;
+  string merchant_id = 2;
+  string merchant_name = 3;
+  double pickup_latitude = 4;
+  double pickup_longitude = 5;
+  double dropoff_latitude = 6;
+  double dropoff_longitude = 7;
+  double total_amount = 8;
+  string currency = 9;
+  // The KYC-verified account holder allowed to receive the order. Dispatch
+  // snapshots it so the courier can compare the physical national ID at the
+  // door; this is a name match, not a biometric check.
+  string recipient_name = 10;
+}
+
+message FoodOrderDelivery {
+  string order_id = 1;
+  string merchant_id = 2;
+  string merchant_name = 3;
+  double pickup_latitude = 4;
+  double pickup_longitude = 5;
+  double dropoff_latitude = 6;
+  double dropoff_longitude = 7;
+  double total_amount = 8;
+  string currency = 9;
+}
+
+message RequestDeliveryResponse {
+  string order_id = 1;
+  string status = 2;
+  double courier_eta_minutes = 3;
+  int32 nearby_couriers = 4;
+  // The tier chosen for this delivery, so the client can say what is coming.
+  string vehicle_type = 5;
+  string vehicle_class = 6;
+  double cargo_capacity_kg = 7;
+  // One row per vendor sub-order published, so a multi-vendor checkout reports
+  // each courier task it created.
+  repeated Delivery deliveries = 8;
+}
+
+// Delivery is one courier task: a single vendor sub-order (food, grocery or
+// liquor) travelling from the merchant to the customer. `driver_id` is the
+// courier's *user* id, matching Trip.
+message Delivery {
+  string id = 1;
+  // requested | assigned | picked_up | out_for_delivery | delivered | completed
+  // | cancelled
+  string status = 2;
+  // The vendor sub-order this delivery fulfils.
+  string order_id = 3;
+  // The checkout group the sub-order belongs to.
+  string parent_order_id = 4;
+  // food | grocery | liquor
+  string service = 5;
+  string merchant_name = 6;
+  string driver_id = 7;
+  string driver_name = 8;
+  // Tier key dispatch matched the load to.
+  string vehicle_type = 9;
+  double cargo_weight_kg = 10;
+  string total_amount = 11;
+  string currency = 12;
+  GeoPoint pickup_location = 13;
+  // Absent when neither the sub-order nor its parent named a shipping address.
+  GeoPoint dropoff_location = 14;
+  // Distance from the requesting driver to the pickup; set on the driver feed.
+  double distance_meters = 15;
+  // RFC 3339, empty when the delivery has not reached that transition.
+  string created_at = 16;
+  string accepted_at = 17;
+  string picked_up_at = 18;
+  string delivered_at = 19;
+  string cancelled_at = 20;
+  // The server-computed courier fee for the pickup -> dropoff leg, and the leg
+  // itself. `fare_amount` is what the customer is charged for the courier.
+  string fare_amount = 21;
+  string fare_currency = 22;
+  double distance_km = 23;
+  double duration_minutes = 24;
+  // RFC 3339, empty until the merchant marks the basket ready for pickup.
+  string vendor_ready_at = 25;
+  // RFC 3339. An unaccepted request stops being offered after this point; the
+  // feed hides it, Accept refuses it, and the reaper cancels it.
+  string expires_at = 26;
+  // RFC 3339, empty until the cashier verifies the pickup photo and releases
+  // the order.
+  string out_for_delivery_at = 27;
+  // RFC 3339, empty until the courier captures the dropoff photo (the soft
+  // completion).
+  string completed_at = 28;
+  // RFC 3339, empty until the customer confirms receipt.
+  string customer_confirmed_at = 29;
+  // The merchant member (user id) who released the order.
+  string released_by = 30;
+  // The latest pickup and dropoff photos, when the caller is allowed to see
+  // them. The pickup proof is what the cashier verifies.
+  DeliveryProof pickup_proof = 31;
+  DeliveryProof dropoff_proof = 32;
+  // The business (vendor) the sub-order belongs to.
+  string merchant_id = 33;
+  // The verified account holder allowed to receive a liquor order. Empty for
+  // non-liquor deliveries.
+  string recipient_name = 34;
+  // The national-ID photo captured at the door for a liquor delivery. The
+  // courier must also enter the name on the ID; dispatch refuses a mismatch.
+  DeliveryProof recipient_id_proof = 35;
+}
+
+// DeliveryProof is one photo a courier attached to a delivery step. Only the
+// reference is stored; the client uploads the image and sends the URL.
+message DeliveryProof {
+  string id = 1;
+  // pickup | dropoff | recipient_id
+  string kind = 2;
+  string photo_url = 3;
+  // The courier's user id.
+  string taken_by = 4;
+  // RFC 3339.
+  string taken_at = 5;
+  // pending | verified | rejected
+  string status = 6;
+  // The merchant member who acted on a pickup proof.
+  string verified_by = 7;
+  string verified_at = 8;
+  string rejection_reason = 9;
+  string notes = 10;
+}
+
+message ListDeliveryRequestsRequest {
+  int32 limit = 1;
+}
+
+message ListDeliveryRequestsResponse {
+  repeated Delivery deliveries = 1;
+}
+
+message AcceptDeliveryRequest {
+  string delivery_id = 1;
+}
+
+message AcceptDeliveryResponse {
+  Delivery delivery = 1;
+}
+
+message DeclineDeliveryRequest {
+  string delivery_id = 1;
+  // Optional free-text reason for decline telemetry.
+  string reason = 2;
+}
+
+message DeclineDeliveryResponse {}
+
+message PickUpDeliveryRequest {
+  string delivery_id = 1;
+  // Required. The courier's photo of the goods at collection; the merchant
+  // cashier reviews it before releasing the order.
+  string photo_url = 2;
+  // Optional free-text note shown with the photo.
+  string notes = 3;
+}
+
+message PickUpDeliveryResponse {
+  Delivery delivery = 1;
+}
+
+message CompleteDeliveryRequest {
+  string delivery_id = 1;
+  // Required. The courier's photo of the goods at the destination.
+  string photo_url = 2;
+  // Optional free-text note (for example "left at reception").
+  string notes = 3;
+  // Required for a liquor delivery. The courier's photo of the recipient's
+  // national ID at the door.
+  string recipient_id_photo_url = 4;
+  // Required for a liquor delivery. The name read from that ID. Dispatch
+  // normalizes it and requires the same name tokens as the verified account
+  // holder; no face or document OCR match is claimed.
+  string recipient_name = 5;
+}
+
+message CompleteDeliveryResponse {
+  Delivery delivery = 1;
+}
+
+message ReleaseDeliveryRequest {
+  string delivery_id = 1;
+}
+
+message ReleaseDeliveryResponse {
+  Delivery delivery = 1;
+}
+
+message RejectDeliveryProofRequest {
+  string delivery_id = 1;
+  // Why the pickup photo is not acceptable, shown to the courier.
+  string reason = 2;
+}
+
+message RejectDeliveryProofResponse {
+  Delivery delivery = 1;
+}
+
+message ConfirmDeliveryRequest {
+  string delivery_id = 1;
+}
+
+message ConfirmDeliveryResponse {
+  Delivery delivery = 1;
+}
+
+message CancelDeliveryRequest {
+  string delivery_id = 1;
+}
+
+message CancelDeliveryResponse {
+  Delivery delivery = 1;
+}
+
+message GetDeliveryRequest {
+  string delivery_id = 1;
+}
+
+message GetDeliveryResponse {
+  Delivery delivery = 1;
+}
+
+message ListDeliveryHistoryRequest {
+  int32 limit = 1;
+}
+
+message ListDeliveryHistoryResponse {
+  repeated Delivery deliveries = 1;
+}
+
+message ListOrderDeliveriesRequest {
+  string parent_order_id = 1;
+}
+
+message ListOrderDeliveriesResponse {
+  repeated Delivery deliveries = 1;
+}
+
+message ListMerchantDeliveriesRequest {
+  // Optional status filter, for example ["picked_up"] for orders waiting for a
+  // cashier to release them. Empty returns every status.
+  repeated string statuses = 1;
+  int32 limit = 2;
+  // Optional business id. The caller must still own or staff that business;
+  // empty returns every business they manage.
+  string business_id = 3;
+}
+
+message ListMerchantDeliveriesResponse {
+  repeated Delivery deliveries = 1;
+}
+
+message MarkDeliveryReadyRequest {
+  string delivery_id = 1;
+}
+
+message MarkDeliveryReadyResponse {
+  Delivery delivery = 1;
+}
+
+message GeoPoint {
+  double latitude = 1;
+  double longitude = 2;
+}
+
+message DriverTask {
+  string id = 1;
+  string service_type = 2;
+  string status = 3;
+  string total_amount = 4;
+  string currency = 5;
+  string customer_name = 6;
+  GeoPoint pickup_location = 7;
+  GeoPoint dropoff_location = 8;
+  // Delivery-only: the merchant, the courier fee, and whether the merchant has
+  // marked the basket ready. Rides leave the strings empty and vendor_ready true.
+  string merchant_name = 9;
+  string fare_amount = 10;
+  string fare_currency = 11;
+  bool vendor_ready = 12;
+  // Delivery-only: food | grocery | liquor. Empty for rides.
+  string service = 13;
+  // Liquor-only: the KYC-verified account holder the courier must match against
+  // the physical national ID at the door.
+  string recipient_name = 14;
+}
+
+message ListDriverTasksRequest {}
+
+message ListDriverTasksResponse {
+  repeated DriverTask tasks = 1;
+}
+
+// Trip is a taxi ride. `driver_id` is the driver's *user* id, which is how the
+// location index and the mobile client identify a driver; the drivers row id
+// stays internal to the dispatch service.
+message Trip {
+  string id = 1;
+  // requested | accepted | in_transit | completed | cancelled
+  string status = 2;
+  string driver_id = 3;
+  string driver_name = 4;
+  string total_amount = 5;
+  string currency = 6;
+  GeoPoint pickup_location = 7;
+  GeoPoint dropoff_location = 8;
+  // RFC 3339, empty when the trip has not reached that transition.
+  string created_at = 9;
+  string accepted_at = 10;
+  string started_at = 11;
+  string completed_at = 12;
+  // Tier key the rider asked for, empty when they had no preference.
+  string vehicle_type = 13;
+  // The server-priced leg. distance/duration are 0 for legacy rows created
+  // before the fare was computed server-side.
+  double distance_km = 14;
+  double duration_minutes = 15;
+  // Distance from the requesting driver to the pickup; set on the driver feed.
+  double distance_meters = 16;
+  // The assigned driver's estimated minutes to the pickup, or to the dropoff
+  // once in transit. Zero when no driver location is known.
+  double eta_minutes = 17;
+  // RFC 3339. An unaccepted request stops being offered after this point; the
+  // feed hides it, Accept refuses it, and the reaper cancels it.
+  string expires_at = 18;
+  // RFC 3339, empty until the trip is cancelled.
+  string cancelled_at = 19;
+  // The user id that withdrew the trip, or "system" for an expired offer.
+  string cancelled_by = 20;
+  string cancel_reason = 21;
+}
+
+message CreateTripRequest {
+  double pickup_lat = 1;
+  double pickup_lng = 2;
+  double dropoff_lat = 3;
+  double dropoff_lng = 4;
+  // Deprecated and ignored: the fare is computed server-side. Kept in the
+  // contract so older clients can keep sending it.
+  double amount = 5;
+  string currency = 6;
+  // Tier key the rider chose (see ListVehicleTypes). Unknown keys are rejected;
+  // empty means no preference and matches any vehicle that serves rides.
+  string vehicle_type = 7;
+}
+
+message CreateTripResponse {
+  Trip trip = 1;
+  // Reserved for the encoded route. Empty until a routing provider is wired
+  // into the dispatch service.
+  string polyline = 2;
+}
+
+message ListRideRequestsRequest {
+  int32 limit = 1;
+}
+
+message ListRideRequestsResponse {
+  repeated Trip requests = 1;
+}
+
+message AcceptTripRequest {
+  string trip_id = 1;
+}
+
+message AcceptTripResponse {
+  Trip trip = 1;
+}
+
+message DeclineTripRequest {
+  string trip_id = 1;
+  // Optional free-text reason for decline telemetry.
+  string reason = 2;
+}
+
+message DeclineTripResponse {}
+
+message StartTripRequest {
+  string trip_id = 1;
+}
+
+message StartTripResponse {
+  Trip trip = 1;
+}
+
+message CompleteTripRequest {
+  string trip_id = 1;
+}
+
+message CompleteTripResponse {
+  Trip trip = 1;
+}
+
+message CancelTripRequest {
+  string trip_id = 1;
+  // Optional reason, stored with the cancellation for support and disputes.
+  string reason = 2;
+}
+
+message CancelTripResponse {
+  Trip trip = 1;
+}
+
+message GetTripRequest {
+  string trip_id = 1;
+}
+
+message GetTripResponse {
+  Trip trip = 1;
+}
+
+message ListRideHistoryRequest {
+  int32 limit = 1;
+}
+
+message ListRideHistoryResponse {
+  repeated Trip trips = 1;
+}
+
+// Rating is one review of a finished ride or delivery. `subject_role` is the
+// rated party's role in the job, so a driver's reputation is comparable across
+// rides and deliveries.
+message Rating {
+  string id = 1;
+  // ride | delivery
+  string service = 2;
+  // taxi_trips.id for a ride, deliveries.id for a delivery.
+  string reference_id = 3;
+  // The vendor sub-order behind a delivery rating; empty for rides.
+  string order_id = 4;
+  // The user who wrote the rating, and the user being rated.
+  string author_user_id = 5;
+  string subject_user_id = 6;
+  // driver | customer
+  string subject_role = 7;
+  // 1-5.
+  int32 score = 8;
+  // complaint | neutral | compliment
+  string kind = 9;
+  string comment = 10;
+  // RFC 3339. updated_at moves when the author revises their rating.
+  string created_at = 11;
+  string updated_at = 12;
+}
+
+// RatingSummary is a person's reputation as a subject: how many ratings they
+// received, the average score, and the split by sentiment.
+message RatingSummary {
+  string subject_user_id = 1;
+  // driver | customer
+  string subject_role = 2;
+  int32 count = 3;
+  double average_score = 4;
+  int32 complaints = 5;
+  int32 compliments = 6;
+  int32 neutrals = 7;
+}
+
+message RateTripRequest {
+  string trip_id = 1;
+  // Required, 1-5.
+  int32 score = 2;
+  // Optional: complaint | neutral | compliment. Empty derives it from the score
+  // (1-2 complaint, 3 neutral, 4-5 compliment).
+  string kind = 3;
+  // Optional free text, truncated to 1000 characters.
+  string comment = 4;
+}
+
+message RateTripResponse {
+  Rating rating = 1;
+  // The rated party's refreshed reputation, so the client does not need a second
+  // round trip to show it.
+  RatingSummary summary = 2;
+}
+
+message ListTripRatingsRequest {
+  string trip_id = 1;
+}
+
+message ListTripRatingsResponse {
+  repeated Rating ratings = 1;
+}
+
+message RateDeliveryRequest {
+  string delivery_id = 1;
+  // Required, 1-5.
+  int32 score = 2;
+  // Optional: complaint | neutral | compliment. Empty derives it from the score.
+  string kind = 3;
+  // Optional free text, truncated to 1000 characters.
+  string comment = 4;
+}
+
+message RateDeliveryResponse {
+  Rating rating = 1;
+  RatingSummary summary = 2;
+}
+
+message ListDeliveryRatingsRequest {
+  string delivery_id = 1;
+}
+
+message ListDeliveryRatingsResponse {
+  repeated Rating ratings = 1;
+}
+
+message GetRatingSummaryRequest {
+  string subject_user_id = 1;
+  // driver | customer
+  string subject_role = 2;
+}
+
+message GetRatingSummaryResponse {
+  RatingSummary summary = 1;
+}

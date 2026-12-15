@@ -1,0 +1,199 @@
+syntax = "proto3";
+
+package marketplace;
+
+option go_package = "ehub/proto/marketplace";
+
+// MarketplaceB2BService mirrors the read surface of services/marketplace-b2b.
+service MarketplaceB2BService {
+  rpc ListProducts(ListProductsRequest) returns (ListProductsResponse);
+  rpc GetProduct(GetProductRequest) returns (GetProductResponse);
+  rpc ListCategories(ListCategoriesRequest) returns (ListCategoriesResponse);
+  rpc ListBrands(ListBrandsRequest) returns (ListBrandsResponse);
+  rpc ListModels(ListModelsRequest) returns (ListModelsResponse);
+}
+
+// MarketplaceC2CService mirrors the listing surface of services/marketplace-c2c.
+service MarketplaceC2CService {
+  rpc ListListings(ListListingsRequest) returns (ListListingsResponse);
+  rpc GetListing(GetListingRequest) returns (GetListingResponse);
+  rpc CreateListing(CreateListingRequest) returns (CreateListingResponse);
+}
+
+message Product {
+  string id = 1;
+  string business_id = 2;
+  string name = 3;
+  string description = 4;
+  string price = 5;
+  string currency = 6;
+  int32 stock_quantity = 7;
+  string category_id = 8;
+  string category_name = 9;
+  repeated string image_urls = 10;
+  string rating = 11;
+  int32 review_count = 12;
+  bool is_featured = 13;
+  bool is_flash_sale = 14;
+  string discount_percentage = 15;
+  string source = 16;
+  string brand_id = 17;
+  string model_id = 18;
+  string brand_name = 19;
+  string model_name = 20;
+  string created_at = 21;
+  string updated_at = 22;
+  // Effective (sale) price is `price`; `original_price` is the list price.
+  string original_price = 23;
+  string business_name = 24;
+  // Category ancestry, e.g. "Electronics / Smartphones". Brand and model are
+  // separate fields, not category nodes.
+  string category_path = 25;
+  bool is_on_sale = 26;
+  string discount_start_at = 27;
+  string discount_end_at = 28;
+  string brand_logo_url = 29;
+  string model_image_url = 30;
+}
+
+message ListProductsRequest {
+  int32 limit = 1;
+  int32 offset = 2;
+  bool is_featured = 3;
+  bool is_flash_sale = 4;
+  // Catalogue filters. Empty strings mean "no filter".
+  string category_id = 5;
+  string brand_id = 6;
+  string model_id = 7;
+  string search = 8;
+  bool on_sale = 9;
+  bool include_descendants = 10;
+  string min_price = 11;
+  string max_price = 12;
+  // newest | featured | price_asc | price_desc | rating | discount
+  string sort = 13;
+  // Scheduled discount that is not a flash sale.
+  bool normal_sale = 14;
+}
+
+message ListProductsResponse {
+  repeated Product products = 1;
+  int32 total = 2;
+}
+
+message GetProductRequest {
+  string product_id = 1;
+}
+
+message GetProductResponse {
+  Product product = 1;
+}
+
+message Category {
+  string id = 1;
+  string name = 2;
+  string description = 3;
+  string image_url = 4;
+  string parent_id = 5;
+  string created_at = 6;
+  string updated_at = 7;
+  int32 sort_order = 8;
+  int32 level = 9;
+  // Human-readable path, e.g. "Electronics / Smartphones".
+  string path = 10;
+  int32 product_count = 11;
+}
+
+message ListCategoriesRequest {}
+
+message ListCategoriesResponse {
+  repeated Category categories = 1;
+}
+
+message Brand {
+  string id = 1;
+  string name = 2;
+  string logo_url = 3;
+  string category_id = 4;
+  int32 product_count = 5;
+}
+
+message ListBrandsRequest {
+  string category_id = 1;
+  bool include_descendants = 2;
+}
+
+message ListBrandsResponse {
+  repeated Brand brands = 1;
+}
+
+message ProductModel {
+  string id = 1;
+  string name = 2;
+  string brand_id = 3;
+  string brand_name = 4;
+  string image_url = 5;
+  int32 product_count = 6;
+}
+
+message ListModelsRequest {
+  string brand_id = 1;
+  string category_id = 2;
+}
+
+message ListModelsResponse {
+  repeated ProductModel models = 1;
+}
+
+message Listing {
+  string id = 1;
+  string seller_id = 2;
+  string seller_user_id = 3;
+  string title = 4;
+  string description = 5;
+  string price = 6;
+  string currency = 7;
+  repeated string image_urls = 8;
+  bool is_negotiable = 9;
+  string location = 10;
+  string condition = 11;
+  string status = 12;
+  string source = 13;
+  string seller_avatar_url = 14;
+  string created_at = 15;
+}
+
+message ListListingsRequest {
+  // Optional: filter to a single C2C seller (c2c_sellers.id).
+  string seller_id = 1;
+  int32 limit = 2;
+  int32 offset = 3;
+}
+
+message ListListingsResponse {
+  repeated Listing listings = 1;
+}
+
+message GetListingRequest {
+  string listing_id = 1;
+}
+
+message GetListingResponse {
+  Listing listing = 1;
+}
+
+message CreateListingRequest {
+  string user_id = 1;
+  string title = 2;
+  string description = 3;
+  string price = 4;
+  string currency = 5;
+  repeated string image_urls = 6;
+  string location = 7;
+  string condition = 8;
+  bool is_negotiable = 9;
+}
+
+message CreateListingResponse {
+  Listing listing = 1;
+}

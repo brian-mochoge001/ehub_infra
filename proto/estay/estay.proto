@@ -1,0 +1,480 @@
+syntax = "proto3";
+
+package estay;
+
+option go_package = "ehub/proto/estay";
+
+// EstayService is the accommodation domain: hosts publish short-stay
+// properties, guests search them by destination and dates, and either side
+// drives a booking from request to confirmation. Estay owns its own `estay`
+// schema; it does not read the monolith's legacy `properties` table.
+service EstayService {
+  // Public discovery.
+  rpc ListAmenities(ListAmenitiesRequest) returns (ListAmenitiesResponse);
+  rpc ListListings(ListListingsRequest) returns (ListListingsResponse);
+  rpc GetListing(GetListingRequest) returns (GetListingResponse);
+  rpc GetListingAvailability(GetListingAvailabilityRequest) returns (GetListingAvailabilityResponse);
+  rpc QuoteBooking(QuoteBookingRequest) returns (QuoteBookingResponse);
+
+  // Host profile and listing management.
+  rpc GetHostProfile(GetHostProfileRequest) returns (GetHostProfileResponse);
+  rpc UpdateHostProfile(UpdateHostProfileRequest) returns (UpdateHostProfileResponse);
+  // LinkHostMerchant binds this host workspace to an owned vendor store. An
+  // empty merchant_id unlinks it, but only after every listing is unpublished.
+  rpc LinkHostMerchant(LinkHostMerchantRequest) returns (LinkHostMerchantResponse);
+  rpc ListHostListings(ListHostListingsRequest) returns (ListHostListingsResponse);
+  rpc GetHostListing(GetHostListingRequest) returns (GetHostListingResponse);
+  rpc CreateListing(CreateListingRequest) returns (CreateListingResponse);
+  rpc UpdateListing(UpdateListingRequest) returns (UpdateListingResponse);
+  rpc SetListingStatus(SetListingStatusRequest) returns (SetListingStatusResponse);
+  rpc SetListingAmenities(SetListingAmenitiesRequest) returns (SetListingAmenitiesResponse);
+  rpc AddListingPhoto(AddListingPhotoRequest) returns (AddListingPhotoResponse);
+  rpc DeleteListingPhoto(DeleteListingPhotoRequest) returns (DeleteListingPhotoResponse);
+  rpc SetCoverPhoto(SetCoverPhotoRequest) returns (SetCoverPhotoResponse);
+
+  // Host calendar. Booked nights come from live bookings; blocked nights are
+  // host-created blackout ranges.
+  rpc ListHostCalendar(ListHostCalendarRequest) returns (ListHostCalendarResponse);
+  rpc AddCalendarBlock(AddCalendarBlockRequest) returns (AddCalendarBlockResponse);
+  rpc DeleteCalendarBlock(DeleteCalendarBlockRequest) returns (DeleteCalendarBlockResponse);
+
+  // Guest bookings.
+  rpc CreateBooking(CreateBookingRequest) returns (CreateBookingResponse);
+  rpc ListMyBookings(ListMyBookingsRequest) returns (ListMyBookingsResponse);
+  rpc GetBooking(GetBookingRequest) returns (GetBookingResponse);
+  rpc CancelBooking(CancelBookingRequest) returns (CancelBookingResponse);
+  rpc PayBooking(PayBookingRequest) returns (PayBookingResponse);
+
+  // Host booking decisions.
+  rpc ListHostBookings(ListHostBookingsRequest) returns (ListHostBookingsResponse);
+  rpc ConfirmBooking(ConfirmBookingRequest) returns (ConfirmBookingResponse);
+  rpc DeclineBooking(DeclineBookingRequest) returns (DeclineBookingResponse);
+}
+
+message Amenity {
+  string key = 1;
+  string label = 2;
+  string category = 3;
+}
+
+message Photo {
+  string id = 1;
+  string url = 2;
+  string caption = 3;
+  int32 sort_order = 4;
+  bool is_cover = 5;
+}
+
+// Listing is the public/host view of one property. Money is in KES; the
+// service forces the currency rather than trusting the client.
+message Listing {
+  string id = 1;
+  string host_id = 2;
+  string host_name = 3;
+  string title = 4;
+  string summary = 5;
+  string description = 6;
+  string property_type = 7;
+  string address_line1 = 8;
+  string address_line2 = 9;
+  string city = 10;
+  string region = 11;
+  string country = 12;
+  string postal_code = 13;
+  double latitude = 14;
+  double longitude = 15;
+  int32 max_guests = 16;
+  int32 bedrooms = 17;
+  int32 beds = 18;
+  double bathrooms = 19;
+  double nightly_price = 20;
+  double cleaning_fee = 21;
+  string currency = 22;
+  int32 min_nights = 23;
+  int32 max_nights = 24;
+  bool instant_book = 25;
+  string status = 26;
+  repeated Amenity amenities = 27;
+  repeated Photo photos = 28;
+  string created_at = 29;
+  string updated_at = 30;
+  // rating and review_count are placeholders for the review workstream; they
+  // are returned so clients do not have to change shape later.
+  double rating = 31;
+  int32 review_count = 32;
+  // distance_km is set only when the search supplied a latitude/longitude.
+  double distance_km = 33;
+}
+
+// ListingInput is the writable part of a listing. Photos and amenities have
+// their own RPCs so an edit form can add one without replacing the rest.
+message ListingInput {
+  string title = 1;
+  string summary = 2;
+  string description = 3;
+  string property_type = 4;
+  string address_line1 = 5;
+  string address_line2 = 6;
+  string city = 7;
+  string region = 8;
+  string country = 9;
+  string postal_code = 10;
+  double latitude = 11;
+  double longitude = 12;
+  int32 max_guests = 13;
+  int32 bedrooms = 14;
+  int32 beds = 15;
+  double bathrooms = 16;
+  double nightly_price = 17;
+  double cleaning_fee = 18;
+  int32 min_nights = 19;
+  int32 max_nights = 20;
+  bool instant_book = 21;
+}
+
+message HostProfile {
+  string user_id = 1;
+  string display_name = 2;
+  string bio = 3;
+  string created_at = 4;
+  string updated_at = 5;
+  // The vendor store this host publishes under. Empty until onboarding is
+  // linked; the merchant's approval and eStay capability are rechecked at
+  // publish time.
+  string merchant_id = 6;
+}
+
+// CalendarBlock is one unavailable range. `kind` is `blocked` for a host
+// blackout or `booked` for a live reservation (the booking id is not exposed
+// on the public availability endpoint).
+message CalendarBlock {
+  string id = 1;
+  string start_date = 2;
+  string end_date = 3;
+  string kind = 4;
+  string note = 5;
+}
+
+message Booking {
+  string id = 1;
+  string listing_id = 2;
+  string listing_title = 3;
+  string city = 4;
+  string host_id = 5;
+  string host_name = 6;
+  string guest_user_id = 7;
+  string check_in = 8;
+  string check_out = 9;
+  int32 guests = 10;
+  int32 nights = 11;
+  double nightly_price = 12;
+  double subtotal = 13;
+  double cleaning_fee = 14;
+  double service_fee = 15;
+  double total_amount = 16;
+  string currency = 17;
+  string status = 18;
+  string guest_note = 19;
+  string host_note = 20;
+  string created_at = 21;
+  string updated_at = 22;
+  string payment_status = 23;
+  string payment_transaction_id = 24;
+  string paid_at = 25;
+  string payment_expires_at = 26;
+}
+
+message ListAmenitiesRequest {}
+
+message ListAmenitiesResponse {
+  repeated Amenity amenities = 1;
+}
+
+message ListListingsRequest {
+  string query = 1;
+  string city = 2;
+  string country = 3;
+  string property_type = 4;
+  int32 guests = 5;
+  double min_price = 6;
+  double max_price = 7;
+  // check_in and check_out are YYYY-MM-DD. Supply both or neither.
+  string check_in = 8;
+  string check_out = 9;
+  bool instant_book = 10;
+  int32 limit = 11;
+  int32 offset = 12;
+  // Host, amenity and proximity filters. A host id narrows to one host's
+  // published listings; the query also matches the host display name.
+  string host_id = 13;
+  repeated string amenity_keys = 14;
+  double latitude = 15;
+  double longitude = 16;
+  // radius_km is ignored unless latitude/longitude are supplied. 0 means no
+  // radius restriction; the service caps it at 500 km.
+  double radius_km = 17;
+  // sort is newest (default), price_asc, price_desc, rating or distance.
+  string sort = 18;
+  int32 bedrooms = 19;
+  int32 beds = 20;
+  double bathrooms = 21;
+}
+
+message ListListingsResponse {
+  repeated Listing listings = 1;
+}
+
+message GetListingRequest {
+  string listing_id = 1;
+}
+
+message GetListingResponse {
+  Listing listing = 1;
+}
+
+message GetListingAvailabilityRequest {
+  string listing_id = 1;
+  string from = 2;
+  string to = 3;
+}
+
+message GetListingAvailabilityResponse {
+  repeated CalendarBlock blocks = 1;
+  int32 min_nights = 2;
+  int32 max_nights = 3;
+}
+
+message QuoteBookingRequest {
+  string listing_id = 1;
+  string check_in = 2;
+  string check_out = 3;
+  int32 guests = 4;
+}
+
+// QuoteBookingResponse is the authoritative price preview for a stay. The
+// booking endpoint charges the same server-side fee calculation.
+message QuoteBookingResponse {
+  string listing_id = 1;
+  string check_in = 2;
+  string check_out = 3;
+  int32 guests = 4;
+  int32 nights = 5;
+  double nightly_price = 6;
+  double subtotal = 7;
+  double cleaning_fee = 8;
+  double service_fee = 9;
+  double total_amount = 10;
+  string currency = 11;
+  int32 min_nights = 12;
+  int32 max_nights = 13;
+  bool available = 14;
+  string reason = 15;
+}
+
+message GetHostProfileRequest {}
+
+message GetHostProfileResponse {
+  HostProfile profile = 1;
+}
+
+message UpdateHostProfileRequest {
+  string display_name = 1;
+  string bio = 2;
+}
+
+message UpdateHostProfileResponse {
+  HostProfile profile = 1;
+}
+
+message LinkHostMerchantRequest {
+  string merchant_id = 1;
+}
+
+message LinkHostMerchantResponse {
+  HostProfile profile = 1;
+}
+
+message ListHostListingsRequest {
+  string status = 1;
+  int32 limit = 2;
+  int32 offset = 3;
+}
+
+message ListHostListingsResponse {
+  repeated Listing listings = 1;
+}
+
+message GetHostListingRequest {
+  string listing_id = 1;
+}
+
+message GetHostListingResponse {
+  Listing listing = 1;
+}
+
+message CreateListingRequest {
+  ListingInput input = 1;
+}
+
+message CreateListingResponse {
+  Listing listing = 1;
+}
+
+message UpdateListingRequest {
+  string listing_id = 1;
+  ListingInput input = 2;
+}
+
+message UpdateListingResponse {
+  Listing listing = 1;
+}
+
+message SetListingStatusRequest {
+  string listing_id = 1;
+  string status = 2;
+}
+
+message SetListingStatusResponse {
+  Listing listing = 1;
+}
+
+message SetListingAmenitiesRequest {
+  string listing_id = 1;
+  repeated string amenity_keys = 2;
+}
+
+message SetListingAmenitiesResponse {
+  Listing listing = 1;
+}
+
+message AddListingPhotoRequest {
+  string listing_id = 1;
+  string url = 2;
+  string caption = 3;
+  bool is_cover = 4;
+}
+
+message AddListingPhotoResponse {
+  Listing listing = 1;
+}
+
+message DeleteListingPhotoRequest {
+  string listing_id = 1;
+  string photo_id = 2;
+}
+
+message DeleteListingPhotoResponse {
+  Listing listing = 1;
+}
+
+message SetCoverPhotoRequest {
+  string listing_id = 1;
+  string photo_id = 2;
+}
+
+message SetCoverPhotoResponse {
+  Listing listing = 1;
+}
+
+message ListHostCalendarRequest {
+  string listing_id = 1;
+  string from = 2;
+  string to = 3;
+}
+
+message ListHostCalendarResponse {
+  repeated CalendarBlock blocks = 1;
+  repeated Booking bookings = 2;
+}
+
+message AddCalendarBlockRequest {
+  string listing_id = 1;
+  string start_date = 2;
+  string end_date = 3;
+  string note = 4;
+}
+
+message AddCalendarBlockResponse {
+  CalendarBlock block = 1;
+}
+
+message DeleteCalendarBlockRequest {
+  string listing_id = 1;
+  string block_id = 2;
+}
+
+message DeleteCalendarBlockResponse {}
+
+message CreateBookingRequest {
+  string listing_id = 1;
+  string check_in = 2;
+  string check_out = 3;
+  int32 guests = 4;
+  string guest_note = 5;
+}
+
+message CreateBookingResponse {
+  Booking booking = 1;
+}
+
+message ListMyBookingsRequest {
+  string status = 1;
+  int32 limit = 2;
+  int32 offset = 3;
+}
+
+message ListMyBookingsResponse {
+  repeated Booking bookings = 1;
+}
+
+message GetBookingRequest {
+  string booking_id = 1;
+}
+
+message GetBookingResponse {
+  Booking booking = 1;
+}
+
+message CancelBookingRequest {
+  string booking_id = 1;
+  string reason = 2;
+}
+
+message CancelBookingResponse {
+  Booking booking = 1;
+}
+
+message ListHostBookingsRequest {
+  string status = 1;
+  int32 limit = 2;
+  int32 offset = 3;
+}
+
+message ListHostBookingsResponse {
+  repeated Booking bookings = 1;
+}
+
+message ConfirmBookingRequest {
+  string booking_id = 1;
+}
+
+message ConfirmBookingResponse {
+  Booking booking = 1;
+}
+
+message DeclineBookingRequest {
+  string booking_id = 1;
+  string reason = 2;
+}
+
+message DeclineBookingResponse {
+  Booking booking = 1;
+}
+
+message PayBookingRequest {
+  string booking_id = 1;
+}
+
+message PayBookingResponse {
+  Booking booking = 1;
+}

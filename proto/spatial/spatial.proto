@@ -1,0 +1,33 @@
+syntax = "proto3";
+
+package spatial;
+
+option go_package = "ehub/proto/spatial";
+
+// SpatialService exposes the geospatial helpers currently implemented inside
+// eHubGo (H3 indexing and OSRM-backed ETA). It lives here so other services can
+// call them over gRPC instead of importing the monolith.
+service SpatialService {
+  rpc ConvertToH3(ConvertToH3Request) returns (ConvertToH3Response);
+  rpc CalculateETA(CalculateETARequest) returns (CalculateETAResponse);
+}
+
+message ConvertToH3Request {
+  double latitude = 1;
+  double longitude = 2;
+}
+
+message ConvertToH3Response {
+  string h3_cell = 1;
+}
+
+message CalculateETARequest {
+  double start_latitude = 1;
+  double start_longitude = 2;
+  double end_latitude = 3;
+  double end_longitude = 4;
+}
+
+message CalculateETAResponse {
+  double duration_seconds = 1;
+}
